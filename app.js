@@ -8,7 +8,7 @@ const TIPOS = {PREVENTIVO:'Preventivo', INSTALACION:'Instalación nueva'};
 // tipo: el ítem aparece solo en ese tipo de trabajo; sin tipo, en los dos. El número se calcula al mostrar.
 // Foto: [clave, texto, {ej: foto de ejemplo, enc: cómo encuadrarla, ini: foto de cómo se encontró (solo Preventivo; destraba el resto del punto)}].
 // sinRes: punto sin resultado OK/Falla. pregs: preguntas; con la respuesta "malo" el punto es Falla y puede pedir foto y texto.
-// quedo: con Falla pide la foto de cómo quedó. fotosFin: fotos que van después del video.
+// Resultado = cómo lo encontró (OK bien, FALLA con falla, NA no verificado); siempre lo deja andando. quedo:false evita la foto de cómo quedó con falla. fotosFin: fotos que van después del video.
 const VIDEO_CABLE_AZUL = 'https://drive.google.com/file/d/12hmM7Nl4CUu1UfhIVKlX1RoUuHJhzIyJ/view';
 const ITEMS = [
   {k:'lleg', tipo:'PREVENTIVO', sinRes:true, t:'Llegada: cómo está el equipo, sin tocar nada', crit:'Antes de tocar cables, la caja o la tablet. Lo que encontrás es la evidencia de cómo trabajaba el equipo: un cable cambiado, un puente o una pieza fuera de lugar se ve acá y no después.',
@@ -18,7 +18,7 @@ const ITEMS = [
   {k:'itab', tipo:'INSTALACION', t:'Instalación de la tablet', crit:'Holder firme en la cabina, tablet a la vista del operario y cargador conectado.', fotos:[['itab','Foto de la tablet instalada en la cabina']]},
   {k:'isens', tipo:'INSTALACION', t:'Instalación del sensor', crit:'Sensor fijado según el mecanismo de descarga y con su cable sujeto.', fotos:[['isens','Foto del sensor instalado']]},
   {k:'icabl', tipo:'INSTALACION', t:'Cableados', crit:'Alimentación, cable de celdas y cable del sensor sujetos, sin tramos sueltos ni roces.', fotos:[['icabl','Foto del recorrido del cableado']]},
-  {k:'alim', t:'Alimentación de 12 V', crit:'Revisá el cableado desde la bornera hasta la caja Corvus antes de desconectar nada.<span class="polrow"><span class="pol pos">+</span><b>Positivo:</b> cable <i class="cc" style="background:#d32f2f"></i>rojo o <i class="cc" style="background:#4fb3e8"></i>azul/celeste</span><span class="polrow"><span class="pol neg">−</span><b>Negativo:</b> cable <i class="cc" style="background:#1f1f1f"></i>negro o <i class="cc" style="background:#7a4a24"></i>marrón</span>Sin empalmes con cinta, cables pelados ni fichas flojas. Medí con el tester en la ficha de entrada a la caja: entre 11,5 y 14 V. Si algo estaba mal, corregilo y marcá Falla.',
+  {k:'alim', t:'Alimentación de 12 V', crit:'Revisá el cableado desde la bornera hasta la caja Corvus antes de desconectar nada.<span class="polrow"><span class="pol pos">+</span><b>Positivo:</b> cable <i class="cc" style="background:#d32f2f"></i>rojo o <i class="cc" style="background:#4fb3e8"></i>azul/celeste</span><span class="polrow"><span class="pol neg">−</span><b>Negativo:</b> cable <i class="cc" style="background:#1f1f1f"></i>negro o <i class="cc" style="background:#7a4a24"></i>marrón</span>Sin empalmes con cinta, cables pelados ni fichas flojas. Medí con el tester en la ficha de entrada a la caja: entre 11,5 y 14 V. Si algo estaba mal, marcá Lo encontré con falla y corregilo.',
     fotos:[['abor','Foto de la bornera donde toma los 12 V',{enc:'De cerca: que se lea el + y el − y qué cable va en cada uno.'}],['ahem','Foto de la ficha hembra del cargador',{enc:'De cerca: el estado de la ficha y de los cables.'}],['aext','Foto de la unión con el alargue',{enc:'La unión completa, ficha o empalme.'}],['aent','Foto de la ficha de alimentación enchufada en la caja Corvus',{enc:'De cerca, como estaba enchufada.'}],
       ['atest','Foto del tester midiendo en la ficha de entrada a la caja',{enc:'Que se lea el número del tester y se vean las puntas en la ficha.'}]],
     medida:{campo:'tension', label:'Tensión en la ficha de entrada a la caja Corvus', unidad:'V', min:11.5, max:14},
@@ -37,7 +37,7 @@ const ITEMS = [
       {campo:'pines', dato:'responder si los pines están parejos y sin juego', pregunta:'Tocá cada pin. ¿Están todos a la misma altura y sin juego?', ops:[['SI','Sí'],['NO','No: hundido o con juego']], malo:'NO'},
       {campo:'limpia', dato:'confirmar que pasaste limpiacontactos', pregunta:'¿Pasaste limpiacontactos en los pines y en la ficha, y la dejaste secar antes de enchufar?', ops:[['SI','Sí']]}],
     video:'vconec', videoTxt:'Video: tablet al lado de la caja abierta mientras movés el cable azul de adentro y la ficha de afuera. Los kg no se mueven.', instructivo:VIDEO_CABLE_AZUL,
-    antes:{campo:'conecMovia', pregunta:'¿Los kg se movían al mover el cable azul?', video:'vconeca', txt:'Video ANTES de arreglar: los kg se mueven al mover el cable', txtDespues:'Video DESPUÉS de arreglar: los kg ya no se mueven'},
+    antes:{campo:'conecMovia', pregunta:'¿Los kg se movían al mover el cable azul?', video:'vconeca', txt:'Video ANTES de arreglar: los kg se mueven al mover el cable', txtDespues:'Video DESPUÉS de arreglar: los kg ya no se mueven'}, quedo:false,
     fotosFin:[['cjtapa','Foto de la caja cerrada y sellada',{enc:'Tapa con los 4 tornillos ajustados, junta en su lugar y fichas y prensacables ajustados.'}]],
     pregsFin:[{campo:'cjsell', dato:'confirmar que la caja quedó sellada', pregunta:'¿La caja quedó cerrada y sellada, sin lugar por donde entre agua?', ops:[['SI','Sí']]}]},
   {k:'deriv', t:'Caja derivadora de celdas', crit:'Aislada del agua, sin conectores flojos adentro. Con golpes secos, el peso no cambia. Si el sello o la junta están dañados, se sella. Al cerrarla tiene que quedar estanca: no debe entrar agua.',
@@ -52,7 +52,7 @@ const ITEMS = [
       {campo:'sensFirme', dato:'responder si el sensor está firme', pregunta:'¿El sensor está firme en el soporte, sin juego?', ops:[['SI','Sí'],['NO','No, tenía juego']], malo:'NO'},
       {campo:'sensLuz', dato:'responder si enciende la luz roja', pregunta:'¿Enciende la luz roja con la chapa testigo enfrente?', ops:[['SI','Sí'],['NO','No: fuera del soporte con metal tampoco']], malo:'NO'}],
     medida:{campo:'sensDist', label:'Distancia entre el cabezal y la chapa testigo', unidad:'cm', min:0.3, max:0.5}, quedo:true},
-  {k:'desc', t:'Descarga automática de prueba', crit:'Al mover el tubo o el volquete, aparece la etiqueta Automática y la descarga cierra sola. Destino MANTENIMIENTO.', fotos:[['disp','Foto del DISPLAY con la etiqueta Automática']], prueba:true},
+  {k:'desc', t:'Descarga automática de prueba', crit:'Al mover el tubo o el volquete, aparece la etiqueta Automática y la descarga cierra sola. Destino MANTENIMIENTO.', fotos:[['disp','Foto del DISPLAY con la etiqueta Automática']], prueba:true, quedo:false},
   {k:'fin', sinRes:true, t:'Cómo quedó', crit:'Al terminar, con todo cerrado y enchufado.', fotos:[['fintolva','Foto de la tolva completa al terminar',{enc:'El mismo encuadre que la foto de llegada.'}]]},
 ];
 const itemsDe = tipo => ITEMS.filter(it => !it.tipo || it.tipo === tipo);
@@ -63,7 +63,7 @@ function fotosDe(it, f){
   const base = it.fotos.filter(x => !(x[2] && x[2].ini) || f.tipo === 'PREVENTIVO'), out = base.slice();
   (it.pregs || []).forEach(q => { if(q.foto && f[q.campo] === q.malo) out.push(q.foto); });
   (it.fotosFin || []).forEach(x => out.push(x));
-  if(it.quedo && f.r[it.k] === 'FALLA') out.push([it.k + 'q', 'Foto de cómo quedó después del arreglo']);
+  if(!it.sinRes && it.quedo !== false && f.r[it.k] === 'FALLA') out.push([it.k + 'q', 'Foto de cómo quedó después del arreglo, andando']);
   return out;
 }
 const rotuloFoto = k => { for(const it of ITEMS){ const x = [...it.fotos, ...(it.fotosFin || []), ...(it.pregs || []).filter(q => q.foto).map(q => q.foto)].find(y => y[0] === k);
@@ -331,7 +331,7 @@ function pregsHTML(f, it, pregs){
   (pregs || []).forEach(q => {
       const v = f[q.campo];
       h += `<div class="field"><label>${q.pregunta} <span class="req">*</span></label><div class="pills" data-campo="${q.campo}">${q.ops.map(([o, l]) => `<button data-v="${o}" aria-pressed="${v === o}" style="${v === o ? 'background:var(--accent);border-color:var(--accent);color:#fff' : ''}">${l}</button>`).join('')}</div>
-        ${q.malo && v === q.malo && !it.sinRes ? '<p class="hint warn">Marcá Falla en este punto y contá en Observaciones qué hiciste.</p>' : ''}</div>`;
+        ${q.malo && v === q.malo && !it.sinRes ? '<p class="hint warn">Marcá Lo encontré con falla en este punto, dejalo andando y contá en Observaciones qué hiciste.</p>' : ''}</div>`;
       if(q.malo && v === q.malo){
         if(q.foto) h += fotoHTML(f, it, q.foto);
         if(q.texto) h += `<div class="field"><label>${q.texto[1]} <span class="req">*</span></label><textarea data-f="${q.texto[0]}">${esc(f[q.texto[0]] || '')}</textarea></div>`;
@@ -341,7 +341,7 @@ function pregsHTML(f, it, pregs){
 }
 const medidaNum = v => { if(v === undefined || v === null || String(v).trim() === '') return null; const n = Number(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
 const fmtNum = n => String(n).replace('.', ',');
-const notaMedida = (m, v) => v === null ? `Correcto: entre ${fmtNum(m.min)} y ${fmtNum(m.max)} ${m.unidad}.` : v < m.min || v > m.max ? `Fuera de rango (${fmtNum(m.min)} a ${fmtNum(m.max)} ${m.unidad}): el resultado es Falla.` : 'Dentro de rango.';
+const notaMedida = (m, v) => v === null ? `Correcto: entre ${fmtNum(m.min)} y ${fmtNum(m.max)} ${m.unidad}.` : v < m.min || v > m.max ? `Fuera de rango (${fmtNum(m.min)} a ${fmtNum(m.max)} ${m.unidad}): lo encontraste con falla.` : 'Dentro de rango.';
 function verEjemplo(src, titulo){
   const ov = document.createElement('div'); ov.className = 'ejov';
   ov.innerHTML = `<div class="ejcaja"><div class="ejt">Ejemplo: ${esc(titulo)}</div><img src="${esc(src)}" alt="Ejemplo"><button class="btn">Cerrar</button></div>`;
@@ -362,7 +362,7 @@ function formHTML(){
     const r = f.r[it.k];
     h += `<div class="sec" data-sec="${it.k}"><h4>${n + 1}. ${it.t}</h4><p class="crit">${it.crit}</p>`;
     if(llegadaPend && it.k !== 'lleg'){ h += '<p class="hint warn">Primero sacá las fotos del punto 1, antes de tocar nada.</p></div>'; return; }
-    if(!it.sinRes) h += `<div class="pills" data-item="${it.k}">${['OK','FALLA','NA'].map(v => `<button data-v="${v}" aria-pressed="${r === v}">${v === 'NA' ? (it.na ? it.na.txt : 'No lo pude verificar') : v === 'FALLA' ? 'Falla' : 'OK'}</button>`).join('')}</div>`;
+    if(!it.sinRes) h += `<div class="estlbl">¿Cómo lo encontraste?</div><div class="pills" data-item="${it.k}">${['OK','FALLA','NA'].map(v => `<button data-v="${v}" aria-pressed="${r === v}">${v === 'NA' ? (it.na ? it.na.txt : 'No lo pude verificar') : v === 'FALLA' ? 'Lo encontré con falla' : 'Lo encontré bien'}</button>`).join('')}</div>${r === 'FALLA' ? '<p class="hint warn">Lo tenés que dejar andando: arreglalo, sacá la foto de cómo quedó y contá en Observaciones qué hiciste.</p>' : ''}`;
     if(r === 'NA'){
       if(it.na) h += `<p class="hint warn">${it.na.hint}</p>` + (it.na.foto ? fotoHTML(f, it, it.na.foto) : '');
       else h += `<div class="field"><label>Por qué no lo pudiste verificar <span class="req">*</span></label><textarea data-f="nv_${it.k}">${esc(f['nv_' + it.k] || '')}</textarea><div class="hint">Queda sin verificar: Soporte lo ve con este motivo.</div></div>`;
@@ -373,7 +373,7 @@ function formHTML(){
     if(it.sellado) h += `<div class="field"><label>¿Se selló la caja?</label><select data-f="sellado"><option value="">—</option>${['Sí','No hizo falta'].map(o => `<option ${f.sellado === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
     if(it.kg){
       const kg = f.kgFantasma === undefined || f.kgFantasma === '' ? null : Number(f.kgFantasma);
-      const nota = kg === null || isNaN(kg) ? 'Ideal: 0 a 20 kg. Aceptable: menos de 40 kg.' : kg < 20 ? 'Ideal.' : kg < 40 ? 'Aceptable.' : 'Fuera de tolerancia: el resultado es Falla.';
+      const nota = kg === null || isNaN(kg) ? 'Ideal: 0 a 20 kg. Aceptable: menos de 40 kg.' : kg < 20 ? 'Ideal.' : kg < 40 ? 'Aceptable.' : 'Fuera de tolerancia: lo encontraste con falla.';
       h += `<div class="field"><label>Kg que sumó el neto al abrir y cerrar el tubo <span class="req">*</span></label><input type="number" min="0" inputmode="numeric" data-f="kgFantasma" value="${esc(f.kgFantasma ?? '')}"><div class="hint ${kg !== null && kg >= 40 ? 'warn' : ''}" id="kgNota">${nota}</div></div>`;
     }
     const fotos = fotosDe(it, f), fin = new Set((it.fotosFin || []).map(x => x[0]).concat([it.k + 'q']));
@@ -408,7 +408,7 @@ function formHTML(){
     h += `<button class="textbtn" style="padding:4px 0" data-extra="${it.k}">+ Agregar otra foto</button>`;
     h += '</div>';
   });
-  h += `<div class="sec"><h4>Repuestos Corvus utilizados</h4><p class="crit">Marcá solo los repuestos de Corvus que se cambiaron. Si no se cambió nada, dejalo vacío.${f.r.carga === 'FALLA' ? ' <span class="req">La carga dio Falla: marcá lo que se cambió.</span>' : ''}</p>
+  h += `<div class="sec"><h4>Repuestos Corvus utilizados</h4><p class="crit">Marcá solo los repuestos de Corvus que se cambiaron. Si no se cambió nada, dejalo vacío.${f.r.carga === 'FALLA' ? ' <span class="req">La carga tenía falla: marcá lo que se cambió.</span>' : ''}</p>
     <div class="checks">${REPUESTOS.map(x => `<label><input type="checkbox" data-rep="${esc(x)}" ${f.repuestos.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</div></div>`;
   const hayFalla = Object.values(f.r).includes('FALLA');
   h += `<div class="sec"><h4>Observaciones</h4><div class="field"><label>Qué falló y qué se hizo ${hayFalla ? '<span class="req">*</span>' : ''}</label><textarea data-f="obs">${esc(f.obs || '')}</textarea></div></div>`;
@@ -435,13 +435,13 @@ function requisitos(){
       a(f[q.campo], q.dato);
       if(q.malo && f[q.campo] === q.malo){
         if(q.texto) a((f[q.texto[0]] || '').trim(), q.texto[1].toLowerCase());
-        if(!it.sinRes && r === 'OK') add(false, n, 'corregir el resultado (lo que encontraste es Falla)', `${p}: con esa respuesta el resultado es Falla.`);
+        if(!it.sinRes && r === 'OK') add(false, n, 'marcar Lo encontré con falla (esa respuesta es una falla)', `${p}: con esa respuesta lo encontraste con falla.`);
       }
     });
     if(it.medida){
       const m = it.medida, v = medidaNum(f[m.campo]);
       a(v !== null, 'cargar la ' + m.label.charAt(0).toLowerCase() + m.label.slice(1));
-      if(v !== null && r === 'OK' && (v < m.min || v > m.max)) add(false, n, `corregir el resultado (fuera de ${fmtNum(m.min)} a ${fmtNum(m.max)} ${m.unidad} es Falla)`, `${p}: la medición está fuera de rango, el resultado es Falla.`);
+      if(v !== null && r === 'OK' && (v < m.min || v > m.max)) add(false, n, `marcar Lo encontré con falla (fuera de ${fmtNum(m.min)} a ${fmtNum(m.max)} ${m.unidad} es falla)`, `${p}: la medición está fuera de rango, lo encontraste con falla.`);
     }
     if(it.antes){
       a(f[it.antes.campo], 'responder si los kg se movían');
@@ -451,7 +451,7 @@ function requisitos(){
     if(it.kg){
       const kg = Number(f.kgFantasma);
       a(!(f.kgFantasma === undefined || f.kgFantasma === '' || isNaN(kg) || kg < 0), 'cargar los kg que sumó el neto');
-      if(r === 'OK' && kg >= 40) add(false, n, 'corregir el resultado (con 40 kg o más es Falla)', `${p}: con 40 kg o más el resultado es Falla.`);
+      if(r === 'OK' && kg >= 40) add(false, n, 'marcar Lo encontré con falla (con 40 kg o más es falla)', `${p}: con 40 kg o más lo encontraste con falla.`);
     }
   });
   if(Object.values(f.r).includes('FALLA')) add((f.obs || '').trim(), 'obs', 'describir la falla en Observaciones', 'Hay una falla: describila en Observaciones.');
@@ -498,7 +498,7 @@ function botonHTML(){
 function notaKg(){
   const n = $('#kgNota'); if(!n) return;
   const v = S.form.kgFantasma, kg = v === undefined || v === '' ? null : Number(v);
-  n.textContent = kg === null || isNaN(kg) ? 'Ideal: 0 a 20 kg. Aceptable: menos de 40 kg.' : kg < 20 ? 'Ideal.' : kg < 40 ? 'Aceptable.' : 'Fuera de tolerancia: el resultado es Falla.';
+  n.textContent = kg === null || isNaN(kg) ? 'Ideal: 0 a 20 kg. Aceptable: menos de 40 kg.' : kg < 20 ? 'Ideal.' : kg < 40 ? 'Aceptable.' : 'Fuera de tolerancia: lo encontraste con falla.';
   n.className = 'hint' + (kg !== null && kg >= 40 ? ' warn' : '');
 }
 function refrescarProgreso(){
@@ -710,7 +710,7 @@ function soporteHTML(){
     const usados = new Set();
     itemsDe(tipoSel).forEach((it, n) => {
       const v = sel[map[it.k]] || '';
-      const tag = it.sinRes ? '' : v === 'OK' ? '<span class="tag ok">OK</span>' : v === 'FALLA' ? '<span class="tag bad">Falla</span>' : v === 'NA' ? `<span class="tag ${it.na ? 'bad' : 'warn'}">${it.na ? 'Sin verificar: el cliente no tenía el tractor' : 'No verificado'}</span>` : '<span class="tag warn">sin responder</span>';
+      const tag = it.sinRes ? '' : v === 'OK' ? '<span class="tag ok">Bien al llegar</span>' : v === 'FALLA' ? '<span class="tag bad">Con falla al llegar</span>' : v === 'NA' ? `<span class="tag ${it.na ? 'bad' : 'warn'}">${it.na ? 'Sin verificar: el cliente no tenía el tractor' : 'No verificado'}</span>` : '<span class="tag warn">sin responder</span>';
       const arch = sel.archivos.filter(a => a.item === it.k); arch.forEach(a => usados.add(a.fileId));
       const filas = (DATOS[it.k] || []).filter(d => d[1]);
       if(motivos[it.k]) filas.push(['Motivo', esc(motivos[it.k])]);

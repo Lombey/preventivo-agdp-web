@@ -122,3 +122,5 @@ textarea{min-height:70px;resize:vertical}
 .sopitem.nv{border-left:4px solid #d68910}
 .sopitem .sih{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600;padding:2px 0 6px}
 .sopitem .galeria{margin-top:6px}
+
+.estlbl{font-size:.85rem;font-weight:600;margin:6px 0 4px;color:var(--muted,#57606a)}

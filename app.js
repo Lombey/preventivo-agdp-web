@@ -68,7 +68,7 @@ function fotosDe(it, f){
 }
 const rotuloFoto = k => { for(const it of ITEMS){ const x = [...it.fotos, ...(it.fotosFin || []), ...(it.pregs || []).filter(q => q.foto).map(q => q.foto)].find(y => y[0] === k);
   if(x) return x[1]; if(k === it.k + 'q') return 'Cómo quedó: ' + it.t; if(k === it.video) return 'Video: ' + it.t; if(it.antes && k === it.antes.video) return 'Video antes: ' + it.t; } return k === 'firma' ? 'Firma' : k; };
-const REPUESTOS = ['Cargador','Sensor','Cable de alimentación','Cable de cámara','Caja Corvus','Placa electrónica','Módulo Bluetooth','Tablet'];
+const REPUESTOS = ['Cargador','Sensor','Cable de alimentación','Cable de celdas','Cable de cámara','Caja Corvus','Placa electrónica','Módulo Bluetooth','Tablet'];
 
 const S = {
   sesion: leerJSON('sesion'), pant: 'lista', form: null, err: [], loginErr: '', cargando: false,

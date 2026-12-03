@@ -115,3 +115,10 @@ textarea{min-height:70px;resize:vertical}
 .pol.pos{background:#d32f2f}
 .pol.neg{background:#1f1f1f}
 .cc{display:inline-block;width:12px;height:12px;border-radius:3px;margin:0 3px 0 2px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}
+
+/* Soporte: cada punto con su resultado, respuestas y evidencia */
+.sopitem{border:1px solid var(--line,#e3e6ea);border-radius:10px;padding:8px 12px 10px;margin:10px 0}
+.sopitem.mal{border-left:4px solid #c0392b}
+.sopitem.nv{border-left:4px solid #d68910}
+.sopitem .sih{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600;padding:2px 0 6px}
+.sopitem .galeria{margin-top:6px}

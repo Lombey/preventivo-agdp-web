@@ -52,7 +52,7 @@ const ITEMS = [
       {campo:'sensFirme', dato:'responder si el sensor está firme', pregunta:'¿El sensor está firme en el soporte, sin juego?', ops:[['SI','Sí'],['NO','No, tenía juego']], malo:'NO'},
       {campo:'sensLuz', dato:'responder si enciende la luz roja', pregunta:'¿Enciende la luz roja con la chapa testigo enfrente?', ops:[['SI','Sí'],['NO','No: fuera del soporte con metal tampoco']], malo:'NO'}],
     medida:{campo:'sensDist', label:'Distancia entre el cabezal y la chapa testigo', unidad:'cm', min:0.3, max:0.5}, quedo:true},
-  {k:'desc', t:'Descarga automática de prueba', crit:'Al mover el tubo o el volquete, aparece la etiqueta Automática y la descarga cierra sola. Destino PREVENTIVO.', fotos:[['disp','Foto del DISPLAY con la etiqueta Automática']], prueba:true},
+  {k:'desc', t:'Descarga automática de prueba', crit:'Al mover el tubo o el volquete, aparece la etiqueta Automática y la descarga cierra sola. Destino MANTENIMIENTO.', fotos:[['disp','Foto del DISPLAY con la etiqueta Automática']], prueba:true},
   {k:'fin', sinRes:true, t:'Cómo quedó', crit:'Al terminar, con todo cerrado y enchufado.', fotos:[['fintolva','Foto de la tolva completa al terminar',{enc:'El mismo encuadre que la foto de llegada.'}]]},
 ];
 const itemsDe = tipo => ITEMS.filter(it => !it.tipo || it.tipo === tipo);
@@ -688,41 +688,46 @@ function soporteHTML(){
   if(sel){
     h += `<h3 style="margin-top:0">B-T-H-${esc(sel.BTH)} ${tag(sel.ESTADO)} <span class="tag info">${TIPOS[sel.TIPO_TRABAJO] || 'Preventivo'}</span></h3><p class="hint">${esc(sel.USUARIO_AGDP || 'BTH no encontrado en TABLET')} · ${esc(sel.TIPO_TOLVA || '—')} · técnico ${esc(sel.TECNICO)} · inicio ${fechaCorta(sel.INICIO)} · GPS ${esc(sel.GPS)} · ${esc(sel.ID)}</p>`;
     h += `<div class="obsbox"><div class="ot">Observaciones del técnico</div>${sel.OBS ? esc(sel.OBS).replace(/\n/g, '<br>') : '<span class="muted">Sin observaciones.</span>'}</div>`;
-    if(sel.ADULTERADO === 'SI') h += `<div class="errors" style="margin:10px 0"><b>Al llegar encontró algo adulterado o mal puesto:</b><br>${esc(sel.DETALLE_ADULTERADO || '').replace(/\n/g, '<br>')}</div>`;
-    const siNo = (v, bien, mal) => v === 'SI' ? `<span class="tag ok">${bien}</span>` : v === 'NO' ? `<span class="tag bad">${mal}</span>` : '—';
-    const tension = sel.TENSION_V === '' || sel.TENSION_V === undefined ? '—' : (Number(sel.TENSION_V) < 11.5 || Number(sel.TENSION_V) > 14 ? `<span class="tag bad">${esc(fmtNum(sel.TENSION_V))} V</span>` : `<span class="tag ok">${esc(fmtNum(sel.TENSION_V))} V</span>`);
-    h += `<div class="evrow"><span>Al llegar: algo adulterado o mal puesto</span><span>${sel.ADULTERADO === 'SI' ? '<span class="tag bad">Sí</span>' : sel.ADULTERADO === 'NO' ? 'No' : '—'}</span></div>
-      <div class="evrow"><span>Polaridad en la bornera</span><span>${siNo(sel.POLARIDAD_OK, 'Bien', 'Invertida')}</span></div>
-      <div class="evrow"><span>Tensión en la entrada a la caja</span><span>${tension}</span></div>
-      <div class="evrow"><span>Pulsador hundido y con luz verde</span><span>${siNo(sel.PULSADOR_OK, 'Sí', 'No')}</span></div>
-      <div class="evrow"><span>Pines de la entrada de celdas</span><span>${siNo(sel.PINES_CELDAS_OK, 'Parejos y firmes', 'Hundidos o con juego')}</span></div>
-      <div class="evrow"><span>Limpiacontactos</span><span>${sel.LIMPIACONTACTOS === 'SI' ? 'Sí' : '—'}</span></div>
-      <div class="evrow"><span>Caja Corvus sellada al cerrar</span><span>${sel.CAJA_SELLADA === 'SI' ? 'Sí' : '—'}</span></div>
-      <div class="evrow"><span>Sensor: Automática al llegar</span><span>${siNo(sel.SENSOR_AUTO_INICIAL, 'Sí', 'No')}</span></div>
-      <div class="evrow"><span>Sensor firme, sin juego</span><span>${siNo(sel.SENSOR_FIRME, 'Sí', 'Con juego')}</span></div>
-      <div class="evrow"><span>Sensor: distancia a la chapa testigo</span><span>${sel.SENSOR_DIST_CM === '' || sel.SENSOR_DIST_CM === undefined ? '—' : (Number(sel.SENSOR_DIST_CM) < 0.3 || Number(sel.SENSOR_DIST_CM) > 0.5 ? '<span class="tag bad">' : '<span class="tag ok">') + esc(fmtNum(sel.SENSOR_DIST_CM)) + ' cm</span>'}</span></div>
-      <div class="evrow"><span>Sensor: luz roja</span><span>${siNo(sel.SENSOR_LUZ, 'Enciende', 'No enciende')}</span></div>`;
-    if(sel.NO_VERIFICADO) h += `<div class="errors" style="margin:10px 0"><b>Puntos que el técnico no pudo verificar:</b><br>${esc(sel.NO_VERIFICADO).replace(/\n/g, '<br>')}</div>`;
+    // Cada punto con su resultado, sus respuestas y su evidencia, en el orden del checklist.
+    const siNo = (v, bien, mal) => v === 'SI' ? `<span class="tag ok">${bien}</span>` : v === 'NO' ? `<span class="tag bad">${mal}</span>` : '';
+    const rango = (v, min, max, u) => v === '' || v === undefined || v === null ? '' : `<span class="tag ${Number(v) < min || Number(v) > max ? 'bad' : 'ok'}">${esc(fmtNum(v))} ${u}</span>`;
+    const DATOS = {
+      lleg: [['Algo adulterado, puenteado o mal puesto', sel.ADULTERADO === 'SI' ? '<span class="tag bad">Sí</span>' : sel.ADULTERADO === 'NO' ? 'No' : ''], ['Qué encontró', sel.ADULTERADO === 'SI' ? esc(sel.DETALLE_ADULTERADO || '').replace(/\n/g, '<br>') : '']],
+      alim: [['Polaridad en la bornera', siNo(sel.POLARIDAD_OK, 'Bien', 'Invertida')], ['Tensión en la entrada a la caja', rango(sel.TENSION_V, 11.5, 14, 'V')]],
+      conec: [['Pulsador hundido y con luz verde', siNo(sel.PULSADOR_OK, 'Sí', 'No')], ['Pines de la entrada de celdas', siNo(sel.PINES_CELDAS_OK, 'Parejos y firmes', 'Hundidos o con juego')],
+        ['Limpiacontactos', sel.LIMPIACONTACTOS === 'SI' ? 'Sí' : ''], ['Kg se movían al mover el cable azul', sel.CONEC_KG_SE_MOVIAN === 'SI' ? '<span class="tag warn">Sí: hay video antes y después</span>' : esc(sel.CONEC_KG_SE_MOVIAN || '')],
+        ['Caja sellada al cerrar', sel.CAJA_SELLADA === 'SI' ? 'Sí' : '']],
+      deriv: [['Se selló', esc(sel.SELLADO || '')]],
+      fant: [['Kg que sumó el neto', sel.KG_FANTASMA === '' || sel.KG_FANTASMA === undefined ? '' : `<span class="tag ${Number(sel.KG_FANTASMA) >= 40 ? 'bad' : 'ok'}">${esc(sel.KG_FANTASMA)} kg</span>`]],
+      sens: [['Automática al abrir el tubo al llegar', siNo(sel.SENSOR_AUTO_INICIAL, 'Sí', 'No')], ['Firme, sin juego', siNo(sel.SENSOR_FIRME, 'Sí', 'Con juego')],
+        ['Distancia a la chapa testigo', rango(sel.SENSOR_DIST_CM, 0.3, 0.5, 'cm')], ['Luz roja', siNo(sel.SENSOR_LUZ, 'Enciende', 'No enciende')]],
+    };
     const map = {icaja:'R_INST_CAJA',itab:'R_INST_TABLET',isens:'R_INST_SENSOR',icabl:'R_INST_CABLEADO',alim:'R_ALIMENTACION',conec:'R_CONECTORES',deriv:'R_DERIVADORA',bal:'R_BALANZA',fant:'R_FANTASMA',sens:'R_SENSOR',desc:'R_DESCARGA',carga:'R_CARGA'};
     const tipoSel = sel.TIPO_TRABAJO || 'PREVENTIVO';
-    itemsDe(tipoSel).filter(it => !it.sinRes).forEach(it => { const v = sel[map[it.k]] || ''; h += `<div class="evrow"><span>${it.t}</span><span>${v === 'OK' ? '<span class="tag ok">OK</span>' : v === 'FALLA' ? '<span class="tag bad">Falla</span>' : v === 'NA' ? `<span class="tag ${it.na ? 'bad' : 'warn'}">${it.na ? 'Sin verificar: el cliente no tenía el tractor' : 'No verificado'}</span>` : '<span class="tag warn">sin responder</span>'}</span></div>`; });
-    h += `<div class="evrow"><span>Peso fantasma</span><span>${sel.KG_FANTASMA === '' || sel.KG_FANTASMA === undefined ? '—' : esc(sel.KG_FANTASMA) + ' kg'}</span></div>
-      <div class="evrow"><span>Kg se movían al mover el cable azul</span><span>${sel.CONEC_KG_SE_MOVIAN === 'SI' ? '<span class="tag warn">Sí: hay video antes y después</span>' : esc(sel.CONEC_KG_SE_MOVIAN || '—')}</span></div>
-      <div class="evrow"><span>Caja derivadora sellada</span><span>${esc(sel.SELLADO || '—')}</span></div>
+    const motivos = {}; String(sel.NO_VERIFICADO || '').split('\n').forEach(l => { const it = ITEMS.find(x => l.startsWith(x.t + ': ')); if(it) motivos[it.k] = l.slice(it.t.length + 2); });
+    const porHora = xs => xs.slice().sort((x, y) => String(x.capturado || '').localeCompare(String(y.capturado || '')));
+    const galeria = xs => !xs.length ? '' : `<div class="galeria">${porHora(xs).map(archivoSopHTML).join('')}</div>` + (xs.some(a => !S.sop.vistos[a.fileId]) ? `<button class="textbtn" data-verpunto="${esc(xs.map(a => a.fileId).join(','))}">Ver las ${xs.length} fotos y videos de este punto</button>` : '');
+    const usados = new Set();
+    itemsDe(tipoSel).forEach((it, n) => {
+      const v = sel[map[it.k]] || '';
+      const tag = it.sinRes ? '' : v === 'OK' ? '<span class="tag ok">OK</span>' : v === 'FALLA' ? '<span class="tag bad">Falla</span>' : v === 'NA' ? `<span class="tag ${it.na ? 'bad' : 'warn'}">${it.na ? 'Sin verificar: el cliente no tenía el tractor' : 'No verificado'}</span>` : '<span class="tag warn">sin responder</span>';
+      const arch = sel.archivos.filter(a => a.item === it.k); arch.forEach(a => usados.add(a.fileId));
+      const filas = (DATOS[it.k] || []).filter(d => d[1]);
+      if(motivos[it.k]) filas.push(['Motivo', esc(motivos[it.k])]);
+      h += `<div class="sopitem ${v === 'FALLA' || (it.k === 'lleg' && sel.ADULTERADO === 'SI') ? 'mal' : v === 'NA' ? 'nv' : ''}"><div class="sih"><span>${n + 1}. ${it.t}</span>${tag}</div>
+        ${filas.map(d => `<div class="evrow"><span>${d[0]}</span><span>${d[1]}</span></div>`).join('')}${galeria(arch)}${!arch.length && v !== 'NA' ? '<p class="hint">Sin fotos ni videos.</p>' : ''}</div>`;
+    });
+    const firma = sel.archivos.filter(a => a.item === 'conformidad'); firma.forEach(a => usados.add(a.fileId));
+    h += `<div class="sopitem"><div class="sih"><span>Repuestos y conformidad</span></div>
       <div class="evrow"><span>Repuestos</span><span>${esc(sel.REPUESTOS || 'ninguno')}</span></div>
-      <div class="evrow"><span>Conformidad</span><span>${esc(sel.RECIBE)}</span></div>`;
+      <div class="evrow"><span>Recibe</span><span>${esc(sel.RECIBE)}</span></div>${galeria(firma)}</div>`;
+    const otros = sel.archivos.filter(a => !usados.has(a.fileId));
+    if(otros.length) h += `<div class="sopitem"><div class="sih"><span>Otros archivos</span></div>${galeria(otros)}</div>`;
     if(sel.ESTADO === 'INCOMPLETO' && sel.FALTANTES) h += `<div class="errors" style="margin:10px 0"><b>Guardado incompleto. Falta:</b><br>${esc(sel.FALTANTES).replace(/\n/g, '<br>')}</div>`;
-    h += '<div class="galeria">' + sel.archivos.slice().sort((x, y) => String(x.capturado || '').localeCompare(String(y.capturado || ''))).map(a => {
-      const v = S.sop.vistos[a.fileId];
-      const cont = !v ? `<button data-ver="${esc(a.fileId)}">Ver ${esc(a.tipo)} (${Math.round(a.bytes / 1024)} KB)</button>` : v === 'cargando' ? '<button disabled>Cargando…</button>' :
-        !/^(image|video)\/[a-z0-9.+-]+$/.test(v.mime || '') ? '<p class="hint">Formato no previsualizable.</p>' :
-        v.mime.startsWith('video') ? `<video controls playsinline src="data:${v.mime};base64,${v.datos}"></video>` : `<img src="data:${v.mime};base64,${v.datos}" alt="">`;
-      return `<div class="ga">${cont}${esc(rotuloFoto(a.clave.replace(/x[0-9]+$/, '')))}${/x[0-9]+$/.test(a.clave) ? ' (adicional)' : ''}${a.capturado ? ' · ' + fechaCorta(a.capturado) : ''}</div>`;
-    }).join('') + '</div>';
     if(sel.CARPETA_URL) h += `<p class="hint"><a href="${esc(sel.CARPETA_URL)}" target="_blank" rel="noopener">Abrir la carpeta en Drive</a> (necesita acceso con la cuenta dueña)</p>`;
     h += `<div class="webbox"><div class="wt">Paso de Soporte en AGDP Web</div><ol style="font-size:.9rem;margin:0;padding-left:20px">
       <li>Abrir las descargas de ${esc(sel.USUARIO_AGDP || 'el usuario del BTH')} y filtrar por el día ${diaCorto(sel.INICIO)}.</li>
-      <li>Buscar la descarga con destino PREVENTIVO de ese día y del BTH ${esc(sel.BTH)}.</li>
+      <li>Buscar la descarga con destino MANTENIMIENTO de ese día y del BTH ${esc(sel.BTH)}. Puede haber más de una (la del peso fantasma): tomar la que dice Descarga automática.</li>
       <li>Confirmar el ícono de TIPO: Descarga automatica. (estado 3). Si dice Descarga manual en balanza. (28), el sensor no disparó.</li>
       <li>Confirmar que la posición coincide con el GPS del checklist.</li></ol></div>`;
     if(sel.MOTIVO_OBS) h += `<div class="errors" style="margin:10px 0">Observado: ${esc(sel.MOTIVO_OBS)}</div>`;
@@ -738,6 +743,14 @@ function soporteHTML(){
   }
   return h + '</div></div>';
 }
+function archivoSopHTML(a){
+  const v = S.sop.vistos[a.fileId];
+  const cont = !v ? `<button data-ver="${esc(a.fileId)}">Ver ${esc(a.tipo)} (${Math.round(a.bytes / 1024)} KB)</button>` : v === 'cargando' ? '<button disabled>Cargando…</button>' :
+    !/^(image|video)\/[a-z0-9.+-]+$/.test(v.mime || '') ? '<p class="hint">Formato no previsualizable.</p>' :
+    v.mime.startsWith('video') ? `<video controls playsinline src="data:${v.mime};base64,${v.datos}"></video>` : `<img src="data:${v.mime};base64,${v.datos}" alt="">`;
+  return `<div class="ga">${cont}${esc(rotuloFoto(a.clave.replace(/x[0-9]+$/, '')))}${/x[0-9]+$/.test(a.clave) ? ' (adicional)' : ''}${a.capturado ? ' · ' + fechaCorta(a.capturado) : ''}</div>`;
+}
+async function verVarios(ids){ for(const id of ids) if(!S.sop.vistos[id]) await verArchivo(id); }
 async function verArchivo(fileId){
   S.sop.vistos[fileId] = 'cargando'; render();
   try{ const r = await api('ver', {fileId}); S.sop.vistos[fileId] = {mime:r.mime, datos:r.datos}; }
@@ -756,6 +769,7 @@ function bind(){
   const pin = $('#lgPin'); if(pin) pin.onkeydown = e => { if(e.key === 'Enter') ingresar(); };
   $$('[data-sel]').forEach(b => b.onclick = () => { S.sop.sel = b.dataset.sel; S.sop.error = ''; render(); });
   $$('[data-ver]').forEach(b => b.onclick = () => verArchivo(b.dataset.ver));
+  $$('[data-verpunto]').forEach(b => b.onclick = () => verVarios(b.dataset.verpunto.split(',')));
   $$('[data-abrir]').forEach(b => b.onclick = () => abrirCaso(b.dataset.abrir));
   $$('[data-descartar]').forEach(b => b.onclick = async () => {
     if(!confirm('¿Descartar este trabajo? Nunca se guardó: se pierde lo cargado en el celular.')) return;

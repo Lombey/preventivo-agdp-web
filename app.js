@@ -6,21 +6,63 @@
 const CFG = window.PREVENTIVO_CONFIG;
 const TIPOS = {PREVENTIVO:'Preventivo', INSTALACION:'Instalación nueva'};
 // tipo: el ítem aparece solo en ese tipo de trabajo; sin tipo, en los dos. El número se calcula al mostrar.
+// Foto: [clave, texto, {ej: foto de ejemplo, enc: cómo encuadrarla, ini: foto de cómo se encontró (solo Preventivo; destraba el resto del punto)}].
+// sinRes: punto sin resultado OK/Falla. pregs: preguntas; con la respuesta "malo" el punto es Falla y puede pedir foto y texto.
+// quedo: con Falla pide la foto de cómo quedó. fotosFin: fotos que van después del video.
+const VIDEO_CABLE_AZUL = 'https://drive.google.com/file/d/12hmM7Nl4CUu1UfhIVKlX1RoUuHJhzIyJ/view';
 const ITEMS = [
+  {k:'lleg', tipo:'PREVENTIVO', sinRes:true, t:'Llegada: cómo está el equipo, sin tocar nada', crit:'Antes de tocar cables, la caja o la tablet. Lo que encontrás es la evidencia de cómo trabajaba el equipo: un cable cambiado, un puente o una pieza fuera de lugar se ve acá y no después.',
+    fotos:[['lltolva','Foto de la tolva completa, de lejos',{enc:'Que se vea la tolva entera y dónde está la caja Corvus.'}],['lltab','Foto de la pantalla de la tablet tal como está',{enc:'Sin tocar la tablet: que se lea el peso, las etiquetas y las alertas.'}]],
+    pregs:[{campo:'adulterado', dato:'responder si encontraste algo adulterado', pregunta:'¿Encontraste algo adulterado, puenteado, mal puesto o roto?', ops:[['SI','Sí'],['NO','No']], malo:'SI', foto:['lladult','Foto de lo que encontraste',{enc:'De cerca, antes de arreglarlo.'}], texto:['adultDesc','Qué encontraste']}]},
   {k:'icaja', tipo:'INSTALACION', t:'Instalación de la caja', crit:'Caja Corvus fijada, con los conectores hacia abajo y protegida del agua y de golpes.', fotos:[['icaja','Foto de la caja instalada']]},
   {k:'itab', tipo:'INSTALACION', t:'Instalación de la tablet', crit:'Holder firme en la cabina, tablet a la vista del operario y cargador conectado.', fotos:[['itab','Foto de la tablet instalada en la cabina']]},
   {k:'isens', tipo:'INSTALACION', t:'Instalación del sensor', crit:'Sensor fijado según el mecanismo de descarga y con su cable sujeto.', fotos:[['isens','Foto del sensor instalado']]},
   {k:'icabl', tipo:'INSTALACION', t:'Cableados', crit:'Alimentación, cable de celdas y cable del sensor sujetos, sin tramos sueltos ni roces.', fotos:[['icabl','Foto del recorrido del cableado']]},
-  {k:'conec', t:'Conectores de la caja', crit:'Conectores de energía y de celdas en buen estado. Video con la tablet al lado de la caja Corvus en la tolva, las dos a la vista: al mover el cable azul de celdas, los kg no se mueven. Eso prueba la conexión del CPC del cable y la ficha de la caja.', fotos:[['conec','Foto de la caja Corvus']], video:'vconec', videoTxt:'Video: tablet y caja a la vista mientras se mueve el cable azul de celdas',
-    antes:{campo:'conecMovia', pregunta:'¿Los kg se movían al mover el cable azul?', video:'vconeca', txt:'Video ANTES de arreglar: los kg se mueven al mover el cable', txtDespues:'Video DESPUÉS de arreglar: los kg ya no se mueven'}},
-  {k:'deriv', t:'Caja derivadora de celdas', crit:'Aislada del agua, sin conectores flojos adentro. Con golpes secos, el peso no cambia. Si el sello o la junta están dañados, se sella.', fotos:[['deriv1','Foto del interior'],['deriv2','Foto de la caja cerrada o sellada']], sellado:true},
+  {k:'alim', t:'Alimentación de 12 V', crit:'Revisá el cableado desde la bornera hasta la caja Corvus antes de desconectar nada. Positivo (rojo) en + y negativo (negro) en −. Sin empalmes con cinta, cables pelados ni fichas flojas. Medí con el tester en la ficha de entrada a la caja: entre 11,5 y 14 V. Si algo estaba mal, corregilo y marcá Falla.',
+    fotos:[['abor','Foto de la bornera donde toma los 12 V',{enc:'De cerca: que se lea el + y el − y qué cable va en cada uno.'}],['ahem','Foto de la ficha hembra del cargador',{enc:'De cerca: el estado de la ficha y de los cables.'}],['aext','Foto de la unión con el alargue',{enc:'La unión completa, ficha o empalme.'}],['aent','Foto de la ficha de alimentación enchufada en la caja Corvus',{enc:'De cerca, como estaba enchufada.'}],
+      ['atest','Foto del tester midiendo en la ficha de entrada a la caja',{enc:'Que se lea el número del tester y se vean las puntas en la ficha.'}]],
+    medida:{campo:'tension', label:'Tensión en la ficha de entrada a la caja Corvus', unidad:'V', min:11.5, max:14},
+    pregs:[{campo:'polaridad', dato:'responder si la polaridad estaba bien', pregunta:'¿Positivo y negativo estaban bien en la bornera?', ops:[['SI','Sí'],['NO','No, invertidos']], malo:'NO'}], quedo:true},
+  {k:'carga', t:'Carga de la tablet', crit:'Medí con el tester que llegue energía a la ficha hembra. Enchufá el cargador del equipo y su cable en la tablet: tiene que mostrar que carga. Si no carga, probá otro cargador o cable; lo que cambies, marcalo en Repuestos.',
+    fotos:[['cargah','Foto del tester midiendo en la ficha hembra',{enc:'Que se lea el número del tester y se vean las puntas en la ficha.'}],['carga','Foto de la tablet cargando',{enc:'Con el cargador enchufado: que se vea el ícono o el aviso de carga.'}]]},
+  {k:'conec', t:'Caja Corvus: luces, pines de celdas y cable azul', crit:'Con la balanza encendida: abrí la caja, mirá las luces, revisá los pines de la entrada de celdas y probá el cable azul con la tablet al lado.',
+    fotos:[['cjcerr','Foto de la caja cerrada, como la encontraste',{ini:true, enc:'Antes de abrirla: la tapa, los 4 tornillos y los cables que entran.'}],
+      ['cjint','Foto del interior al abrir',{ej:'ejemplos/caja-interior.jpg', enc:'Toda la placa y los cables. Se busca humedad, tierra, cables sueltos o soldaduras sin silicona.'}],
+      ['cjluz','Foto de las luces de la placa',{ej:'ejemplos/luces-placa.jpg', enc:'Dos luces verdes en la placa, una fija y otra que titila. Atrás del módulo Bluetooth, una luz roja fija.'}],
+      ['cjpin','Foto de los pines de la entrada de celdas',{ej:'ejemplos/pines-celda.jpg', enc:'Desenchufá el cable de celdas. De frente y de cerca: los 4 pines a la misma altura.'}]],
+    pregs:[{campo:'pines', dato:'responder si los pines están parejos y sin juego', pregunta:'Tocá cada pin. ¿Están todos a la misma altura y sin juego?', ops:[['SI','Sí'],['NO','No: hundido o con juego']], malo:'NO'},
+      {campo:'limpia', dato:'confirmar que pasaste limpiacontactos', pregunta:'¿Pasaste limpiacontactos en los pines y en la ficha, y la dejaste secar antes de enchufar?', ops:[['SI','Sí']]}],
+    video:'vconec', videoTxt:'Video: tablet al lado de la caja abierta mientras movés el cable azul de adentro y la ficha de afuera. Los kg no se mueven.', instructivo:VIDEO_CABLE_AZUL,
+    antes:{campo:'conecMovia', pregunta:'¿Los kg se movían al mover el cable azul?', video:'vconeca', txt:'Video ANTES de arreglar: los kg se mueven al mover el cable', txtDespues:'Video DESPUÉS de arreglar: los kg ya no se mueven'},
+    fotosFin:[['cjtapa','Foto de la caja cerrada y sellada',{enc:'Tapa con los 4 tornillos ajustados, junta en su lugar y fichas y prensacables ajustados.'}]],
+    pregsFin:[{campo:'cjsell', dato:'confirmar que la caja quedó sellada', pregunta:'¿La caja quedó cerrada y sellada, sin lugar por donde entre agua?', ops:[['SI','Sí']]}]},
+  {k:'deriv', t:'Caja derivadora de celdas', crit:'Aislada del agua, sin conectores flojos adentro. Con golpes secos, el peso no cambia. Si el sello o la junta están dañados, se sella. Al cerrarla tiene que quedar estanca: no debe entrar agua.',
+    fotos:[['deriv0','Foto de la caja derivadora cerrada, como la encontraste',{ini:true, enc:'Antes de abrirla: tapa, prensacables y sellado.'}],['deriv1','Foto del interior'],['deriv2','Foto de la caja cerrada o sellada']], sellado:true},
   {k:'bal', t:'Balanza estable y cero', crit:'Etiqueta Estable encendida, sin alerta CELDA DESCONECTADA, cero correcto. El peso reacciona a una carga y vuelve a Estable.', fotos:[['cab','Foto de la pantalla de la tablet con el peso (parte de arriba)']]},
   {k:'fant', t:'Sin peso fantasma del tubo', crit:'Con la tolva parada, abrir y cerrar el tubo: el neto casi no cambia. Aceptable: menos de 40 kg. Ideal: 0 a 20 kg.', fotos:[], video:'vfant', kg:true},
-  {k:'sens', t:'Sensor inductivo', crit:'Posición y distancia correctas. La luz del sensor se enciende al acercarle metal.', fotos:[['sensled','Foto del sensor con la luz encendida']]},
+  {k:'sens', t:'Sensor inductivo', crit:'Primero, sin tocar nada: abrí el tubo y filmá la tablet para ver si aparece la etiqueta Automática. Después revisá la colocación: firme, sin juego y a 0,3 a 0,5 cm del metal. Si la luz roja no enciende, sacalo del soporte y acercale un metal al cabezal. Si sigue sin encender, cambialo por un repuesto y probalo.',
+    fotos:[['vsens0','Video: abrí el tubo como lo encontraste y filmá si aparece Automática en la tablet',{ini:true, video:true}],
+      ['senscol','Foto de la colocación del sensor',{enc:'De costado: que se vea el soporte y la distancia entre el cabezal y el metal.'}],
+      ['sensled','Foto del sensor con la luz roja encendida',{enc:'Con el metal frente al cabezal: que se vea la luz roja.'}]],
+    pregs:[{campo:'sensAuto', dato:'responder si apareció Automática al abrir el tubo', pregunta:'Al abrir el tubo, ¿apareció Automática?', ops:[['SI','Sí'],['NO','No']], malo:'NO'},
+      {campo:'sensFirme', dato:'responder si el sensor está firme', pregunta:'¿El sensor está firme en el soporte, sin juego?', ops:[['SI','Sí'],['NO','No, tenía juego']], malo:'NO'},
+      {campo:'sensLuz', dato:'responder si enciende la luz roja', pregunta:'¿Enciende la luz roja al acercarle metal?', ops:[['SI','Sí'],['NO','No: fuera del soporte con metal tampoco']], malo:'NO'}],
+    medida:{campo:'sensDist', label:'Distancia entre el cabezal y el metal', unidad:'cm', min:0.3, max:0.5}, quedo:true},
   {k:'desc', t:'Descarga automática de prueba', crit:'Al mover el tubo o el volquete, aparece la etiqueta Automática y la descarga cierra sola. Destino PREVENTIVO.', fotos:[['disp','Foto del DISPLAY con la etiqueta Automática']], prueba:true},
-  {k:'carga', t:'Carga de la tablet', crit:'Con el cargador del equipo enchufado, la tablet carga. Si no carga, se cambia el cargador y se marca en Repuestos.', fotos:[['carga','Foto de la tablet cargando']]},
+  {k:'fin', sinRes:true, t:'Cómo quedó', crit:'Al terminar, con todo cerrado y enchufado.', fotos:[['fintolva','Foto de la tolva completa al terminar',{enc:'El mismo encuadre que la foto de llegada.'}]]},
 ];
 const itemsDe = tipo => ITEMS.filter(it => !it.tipo || it.tipo === tipo);
+// Fotos que pide un punto según el tipo de trabajo y sus respuestas, en el orden en que se sacan.
+const fotoInicial = (it, tipo) => tipo === 'PREVENTIVO' ? it.fotos.find(x => x[2] && x[2].ini) : null;
+function fotosDe(it, f){
+  const base = it.fotos.filter(x => !(x[2] && x[2].ini) || f.tipo === 'PREVENTIVO'), out = base.slice();
+  (it.pregs || []).forEach(q => { if(q.foto && f[q.campo] === q.malo) out.push(q.foto); });
+  (it.fotosFin || []).forEach(x => out.push(x));
+  if(it.quedo && f.r[it.k] === 'FALLA') out.push([it.k + 'q', 'Foto de cómo quedó después del arreglo']);
+  return out;
+}
+const rotuloFoto = k => { for(const it of ITEMS){ const x = [...it.fotos, ...(it.fotosFin || []), ...(it.pregs || []).filter(q => q.foto).map(q => q.foto)].find(y => y[0] === k);
+  if(x) return x[1]; if(k === it.k + 'q') return 'Cómo quedó: ' + it.t; if(k === it.video) return 'Video: ' + it.t; if(it.antes && k === it.antes.video) return 'Video antes: ' + it.t; } return k === 'firma' ? 'Firma' : k; };
 const REPUESTOS = ['Cargador','Sensor','Cable de alimentación','Cable de cámara','Caja Corvus','Placa electrónica','Módulo Bluetooth','Tablet'];
 
 const S = {
@@ -271,6 +313,35 @@ function avisoAlmacenamiento(e){
 }
 function guardarBorrador(){ clearTimeout(borradorT); borradorT = setTimeout(() => { if(S.form){ kvGuardar('caso:' + S.form.id, S.form).then(() => { S.avisoEspacio = false; }, avisoAlmacenamiento); resumenCaso(); } }, 300); }
 
+function fotoHTML(f, it, [k, lbl, o = {}]){
+  const c = f.cap[k];
+  if(o.video) return `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${k}" data-item="${it.k}"><span class="thumb">video</span>
+    <span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Graba en baja resolución, sin audio'}</span></span></button></div>`;
+  return `<div class="field"><button class="cap ${c ? 'done' : ''}" data-foto="${k}" data-item="${it.k}">${c ? `<img src="data:${c.mime};base64,${c.b64}" alt="">` : '<span class="thumb">cámara</span>'}
+    <span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir' : esc(o.enc || 'Abre la cámara trasera')}</span></span></button>
+    ${o.ej ? `<button class="textbtn ejbtn" data-ej="${esc(o.ej)}" data-ejt="${esc(lbl)}">Ver ejemplo de cómo tiene que salir</button>` : ''}</div>`;
+}
+function pregsHTML(f, it, pregs){
+  let h = '';
+  (pregs || []).forEach(q => {
+      const v = f[q.campo];
+      h += `<div class="field"><label>${q.pregunta} <span class="req">*</span></label><div class="pills" data-campo="${q.campo}">${q.ops.map(([o, l]) => `<button data-v="${o}" aria-pressed="${v === o}" style="${v === o ? 'background:var(--accent);border-color:var(--accent);color:#fff' : ''}">${l}</button>`).join('')}</div>
+        ${q.malo && v === q.malo && !it.sinRes ? '<p class="hint warn">Marcá Falla en este punto y contá en Observaciones qué hiciste.</p>' : ''}</div>`;
+      if(q.malo && v === q.malo){
+        if(q.foto) h += fotoHTML(f, it, q.foto);
+        if(q.texto) h += `<div class="field"><label>${q.texto[1]} <span class="req">*</span></label><textarea data-f="${q.texto[0]}">${esc(f[q.texto[0]] || '')}</textarea></div>`;
+      }
+    });
+  return h;
+}
+const medidaNum = v => { if(v === undefined || v === null || String(v).trim() === '') return null; const n = Number(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
+const fmtNum = n => String(n).replace('.', ',');
+const notaMedida = (m, v) => v === null ? `Correcto: entre ${fmtNum(m.min)} y ${fmtNum(m.max)} ${m.unidad}.` : v < m.min || v > m.max ? `Fuera de rango (${fmtNum(m.min)} a ${fmtNum(m.max)} ${m.unidad}): el resultado es Falla.` : 'Dentro de rango.';
+function verEjemplo(src, titulo){
+  const ov = document.createElement('div'); ov.className = 'ejov';
+  ov.innerHTML = `<div class="ejcaja"><div class="ejt">Ejemplo: ${esc(titulo)}</div><img src="${esc(src)}" alt="Ejemplo"><button class="btn">Cerrar</button></div>`;
+  ov.onclick = () => ov.remove(); document.body.appendChild(ov);
+}
 function formHTML(){
   const f = S.form;
   let h = `<div class="meta">Inicio ${fechaCorta(f.inicio)} · GPS <span id="metaGps">${esc(f.gps || 'buscando…')}</span><br>Hora y GPS los toma el celular.</div>`;
@@ -281,42 +352,51 @@ function formHTML(){
   h += '</div>';
   if(!bthListo(f) || !f.tipo) return h + `<p class="hint" style="padding:0 14px">${!f.tipo ? 'Elegí el tipo de trabajo. ' : ''}${!bthListo(f) ? 'Cargá el número de BTH (3 o 4 dígitos).' : ''} Después aparece el checklist.</p>`;
 
+  const llegadaPend = f.tipo === 'PREVENTIVO' && ['lltolva', 'lltab'].some(k => !f.cap[k]);
   itemsDe(f.tipo).forEach((it, n) => {
     const r = f.r[it.k];
-    h += `<div class="sec"><h4>${n + 1}. ${it.t}</h4><p class="crit">${it.crit}</p>
-      <div class="pills" data-item="${it.k}">${['OK','FALLA','NA'].map(v => `<button data-v="${v}" aria-pressed="${r === v}">${v === 'NA' ? 'No aplica' : v === 'FALLA' ? 'Falla' : 'OK'}</button>`).join('')}</div>`;
+    h += `<div class="sec" data-sec="${it.k}"><h4>${n + 1}. ${it.t}</h4><p class="crit">${it.crit}</p>`;
+    if(llegadaPend && it.k !== 'lleg'){ h += '<p class="hint warn">Primero sacá las fotos del punto 1, antes de tocar nada.</p></div>'; return; }
+    if(!it.sinRes) h += `<div class="pills" data-item="${it.k}">${['OK','FALLA','NA'].map(v => `<button data-v="${v}" aria-pressed="${r === v}">${v === 'NA' ? 'No aplica' : v === 'FALLA' ? 'Falla' : 'OK'}</button>`).join('')}</div>`;
+    if(r === 'NA'){ h += '</div>'; return; }
+    const ini = fotoInicial(it, f.tipo);
+    if(ini && !f.cap[ini[0]]){ h += fotoHTML(f, it, ini) + '<p class="hint warn">Primero la foto de cómo lo encontraste, antes de tocar nada. Después aparece el resto del punto.</p></div>'; return; }
     if(it.sellado) h += `<div class="field"><label>¿Se selló la caja?</label><select data-f="sellado"><option value="">—</option>${['Sí','No hizo falta'].map(o => `<option ${f.sellado === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
     if(it.kg){
       const kg = f.kgFantasma === undefined || f.kgFantasma === '' ? null : Number(f.kgFantasma);
       const nota = kg === null || isNaN(kg) ? 'Ideal: 0 a 20 kg. Aceptable: menos de 40 kg.' : kg < 20 ? 'Ideal.' : kg < 40 ? 'Aceptable.' : 'Fuera de tolerancia: el resultado es Falla.';
       h += `<div class="field"><label>Kg que sumó el neto al abrir y cerrar el tubo <span class="req">*</span></label><input type="number" min="0" inputmode="numeric" data-f="kgFantasma" value="${esc(f.kgFantasma ?? '')}"><div class="hint ${kg !== null && kg >= 40 ? 'warn' : ''}" id="kgNota">${nota}</div></div>`;
     }
-    if(r !== 'NA'){
-      it.fotos.forEach(([k, lbl]) => {
-        const c = f.cap[k];
-        h += `<div class="field"><button class="cap ${c ? 'done' : ''}" data-foto="${k}" data-item="${it.k}">${c ? `<img src="data:${c.mime};base64,${c.b64}" alt="">` : '<span class="thumb">cámara</span>'}
-          <span><span>${lbl}${r ? ' <span class="req">*</span>' : ''}</span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir' : 'Abre la cámara trasera'}</span></span></button></div>`;
-      });
-      extrasDe(it.k).forEach(k => {
-        const c = f.cap[k];
-        h += `<div class="field" style="display:flex;gap:8px;align-items:center"><button class="cap done" style="flex:1" data-foto="${k}" data-item="${it.k}"><img src="data:${c.mime};base64,${c.b64}" alt="">
-          <span><span>Foto adicional</span><br><span class="ps">${fechaCorta(c.hora)} · ${c.kb} KB · tocar para repetir</span></span></button>
-          ${f.enviadas && f.enviadas[k] ? '' : `<button class="textbtn" data-quitar="${k}">Quitar</button>`}</div>`;
-      });
-      h += `<button class="textbtn" style="padding:4px 0" data-extra="${it.k}">+ Agregar otra foto</button>`;
-      if(it.antes){
-        const a = it.antes, movia = f[a.campo];
-        h += `<div class="field"><label>${a.pregunta} <span class="req">*</span></label><div class="pills" data-campo="${a.campo}">${['SI','NO'].map(v => `<button data-v="${v}" aria-pressed="${movia === v}" style="${movia === v ? 'background:var(--accent);border-color:var(--accent);color:#fff' : ''}">${v === 'SI' ? 'Sí' : 'No'}</button>`).join('')}</div>
-          ${movia === 'SI' ? '<p class="hint warn">Subí dos videos: uno con el problema y otro con el arreglo.</p>' : ''}</div>`;
-        if(movia === 'SI') h += videoHTML(f, it, a.video, a.txt);
-      }
-      if(it.video){
-        const c = f.cap[it.video];
-        h += `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${it.video}" data-item="${it.k}"><span class="thumb">video</span>
-          <span><span>${it.antes && f[it.antes.campo] === 'SI' ? it.antes.txtDespues : (it.videoTxt || 'Video de hasta 15 s')}${r ? ' <span class="req">*</span>' : ''}</span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Graba en baja resolución, sin audio'}</span></span></button>
-          ${CFG.WHATSAPP_SOPORTE ? `<a class="wa" target="_blank" rel="noopener" href="https://wa.me/${esc(CFG.WHATSAPP_SOPORTE)}?text=${encodeURIComponent('Video preventivo ' + f.id + ' B-T-H-' + (f.bth || ''))}">Si el video no sube, mandalo por WhatsApp a Soporte</a>` : ''}</div>`;
-      }
+    const fotos = fotosDe(it, f), fin = new Set((it.fotosFin || []).map(x => x[0]).concat([it.k + 'q']));
+    fotos.filter(x => !fin.has(x[0]) && !(it.pregs || []).some(q => q.foto && q.foto[0] === x[0])).forEach(x => { h += fotoHTML(f, it, x); });
+    if(it.medida){
+      const m = it.medida, v = medidaNum(f[m.campo]), fuera = v !== null && (v < m.min || v > m.max);
+      h += `<div class="field"><label>${m.label} (${m.unidad}) <span class="req">*</span></label><input type="text" inputmode="decimal" data-f="${m.campo}" value="${esc(f[m.campo] ?? '')}">
+        <div class="hint ${fuera ? 'warn' : ''}" id="nota-${m.campo}">${notaMedida(m, v)}</div></div>`;
     }
+    h += pregsHTML(f, it, it.pregs);
+    if(it.antes){
+      const a = it.antes, movia = f[a.campo];
+      h += `<div class="field"><label>${a.pregunta} <span class="req">*</span></label><div class="pills" data-campo="${a.campo}">${['SI','NO'].map(v => `<button data-v="${v}" aria-pressed="${movia === v}" style="${movia === v ? 'background:var(--accent);border-color:var(--accent);color:#fff' : ''}">${v === 'SI' ? 'Sí' : 'No'}</button>`).join('')}</div>
+        ${movia === 'SI' ? '<p class="hint warn">Subí dos videos: uno con el problema y otro con el arreglo.</p>' : ''}</div>`;
+      if(movia === 'SI') h += videoHTML(f, it, a.video, a.txt);
+    }
+    if(it.video){
+      const c = f.cap[it.video];
+      h += `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${it.video}" data-item="${it.k}"><span class="thumb">video</span>
+        <span><span>${it.antes && f[it.antes.campo] === 'SI' ? it.antes.txtDespues : (it.videoTxt || 'Video de hasta 15 s')} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Graba en baja resolución, sin audio'}</span></span></button>
+        ${it.instructivo ? `<a class="wa" target="_blank" rel="noopener" href="${esc(it.instructivo)}">Ver el video de cómo se hace</a>` : ''}
+        ${CFG.WHATSAPP_SOPORTE ? `<a class="wa" target="_blank" rel="noopener" href="https://wa.me/${esc(CFG.WHATSAPP_SOPORTE)}?text=${encodeURIComponent('Video preventivo ' + f.id + ' B-T-H-' + (f.bth || ''))}">Si el video no sube, mandalo por WhatsApp a Soporte</a>` : ''}</div>`;
+    }
+    fotos.filter(x => fin.has(x[0])).forEach(x => { h += fotoHTML(f, it, x); });
+    h += pregsHTML(f, it, it.pregsFin);
+    extrasDe(it.k).forEach(k => {
+      const c = f.cap[k];
+      h += `<div class="field" style="display:flex;gap:8px;align-items:center"><button class="cap done" style="flex:1" data-foto="${k}" data-item="${it.k}"><img src="data:${c.mime};base64,${c.b64}" alt="">
+        <span><span>Foto adicional</span><br><span class="ps">${fechaCorta(c.hora)} · ${c.kb} KB · tocar para repetir</span></span></button>
+        ${f.enviadas && f.enviadas[k] ? '' : `<button class="textbtn" data-quitar="${k}">Quitar</button>`}</div>`;
+    });
+    h += `<button class="textbtn" style="padding:4px 0" data-extra="${it.k}">+ Agregar otra foto</button>`;
     h += '</div>';
   });
   h += `<div class="sec"><h4>Repuestos Corvus utilizados</h4><p class="crit">Marcá solo los repuestos de Corvus que se cambiaron. Si no se cambió nada, dejalo vacío.${f.r.carga === 'FALLA' ? ' <span class="req">La carga dio Falla: marcá lo que se cambió.</span>' : ''}</p>
@@ -339,9 +419,21 @@ function requisitos(){
   if(!bthListo(f) || !f.tipo) return req;
   itemsDe(f.tipo).forEach((it, i) => {
     const n = i + 1, r = f.r[it.k], p = `Punto ${n} (${it.t})`, a = (ok, dato) => add(ok, n, dato, `${p}: falta ${dato}.`);
-    a(r, 'el resultado');
+    if(!it.sinRes) a(r, 'el resultado');
     if(r === 'NA') return;
-    it.fotos.forEach(([k, lbl]) => a(f.cap[k], (/^foto/i.test(lbl) ? 'la ' : '') + lbl.charAt(0).toLowerCase() + lbl.slice(1)));
+    fotosDe(it, f).forEach(([k, lbl]) => a(f.cap[k], (/^foto/i.test(lbl) ? 'la ' : '') + lbl.charAt(0).toLowerCase() + lbl.slice(1)));
+    [...(it.pregs || []), ...(it.pregsFin || [])].forEach(q => {
+      a(f[q.campo], q.dato);
+      if(q.malo && f[q.campo] === q.malo){
+        if(q.texto) a((f[q.texto[0]] || '').trim(), q.texto[1].toLowerCase());
+        if(!it.sinRes && r === 'OK') add(false, n, 'corregir el resultado (lo que encontraste es Falla)', `${p}: con esa respuesta el resultado es Falla.`);
+      }
+    });
+    if(it.medida){
+      const m = it.medida, v = medidaNum(f[m.campo]);
+      a(v !== null, 'cargar la ' + m.label.charAt(0).toLowerCase() + m.label.slice(1));
+      if(v !== null && r === 'OK' && (v < m.min || v > m.max)) add(false, n, `corregir el resultado (fuera de ${fmtNum(m.min)} a ${fmtNum(m.max)} ${m.unidad} es Falla)`, `${p}: la medición está fuera de rango, el resultado es Falla.`);
+    }
     if(it.antes){
       a(f[it.antes.campo], 'responder si los kg se movían');
       if(f[it.antes.campo] === 'SI') a(f.cap[it.antes.video], 'el video de antes de arreglar');
@@ -402,6 +494,7 @@ function notaKg(){
 }
 function refrescarProgreso(){
   notaKg();
+  ITEMS.filter(it => it.medida).forEach(it => { const m = it.medida, n = $('#nota-' + m.campo); if(!n || !S.form) return; const v = medidaNum(S.form[m.campo]); n.textContent = notaMedida(m, v); n.className = 'hint' + (v !== null && (v < m.min || v > m.max) ? ' warn' : ''); });
   const p = $('#prog'); if(p) p.outerHTML = progresoHTML();
   const z = $('#zonaGuardar'); if(z){ z.innerHTML = botonHTML(); z.querySelectorAll('[data-act]').forEach(b => b.onclick = ev => { ev.preventDefault(); accion(b.dataset.act); }); }
   guardarBorrador();
@@ -522,7 +615,7 @@ function quitarExtra(k){ const cap = Object.assign({}, S.form.cap); Reflect.dele
 /* ---------- Guardar ---------- */
 function clavesEsperadas(){
   const f = S.form, ks = [];
-  itemsDe(f.tipo).forEach(it => { if(f.r[it.k] === 'NA') return; it.fotos.forEach(([k]) => ks.push(k)); extrasDe(it.k).forEach(k => ks.push(k)); if(it.antes && f[it.antes.campo] === 'SI') ks.push(it.antes.video); if(it.video) ks.push(it.video); });
+  itemsDe(f.tipo).forEach(it => { if(f.r[it.k] === 'NA') return; fotosDe(it, f).forEach(([k]) => ks.push(k)); extrasDe(it.k).forEach(k => ks.push(k)); if(it.antes && f[it.antes.campo] === 'SI') ks.push(it.antes.video); if(it.video) ks.push(it.video); });
   ks.push('firma');
   return ks;
 }
@@ -546,7 +639,7 @@ async function guardarCaso(){
   // Solo sube lo esperado (un ítem pasado a No aplica no manda sus fotos) y lo nuevo o vuelto a capturar.
   const nuevos = archivos.filter(a => claves.includes(a.clave) && f.enviadas[a.clave] !== a.c.hora);
   const checklist = {id:f.id, tipo:f.tipo, bth:f.bth, inicio:f.inicio, gps:f.gps, r:Object.fromEntries(itemsDe(f.tipo).map(it => [it.k, f.r[it.k] || ''])),
-    sellado:f.sellado || '', conecMovia:f.conecMovia || '', kgFantasma:f.kgFantasma ?? '', hora:horaPrueba(f), repuestos:f.repuestos, obs:f.obs || '', recibe:f.recibe || '',
+    sellado:f.sellado || '', conecMovia:f.conecMovia || '', adulterado:f.adulterado || '', adultDesc:f.adulterado === 'SI' ? (f.adultDesc || '') : '', polaridad:f.polaridad || '', pines:f.pines || '', limpia:f.limpia || '', cjsell:f.cjsell || '', tension:medidaNum(f.tension) ?? '', sensAuto:f.sensAuto || '', sensFirme:f.sensFirme || '', sensLuz:f.sensLuz || '', sensDist:medidaNum(f.sensDist) ?? '', kgFantasma:f.kgFantasma ?? '', hora:horaPrueba(f), repuestos:f.repuestos, obs:f.obs || '', recibe:f.recibe || '',
     claves, parcial, faltantes: falta};
   let m = S.mios.find(x => x.id === f.id);
   if(!m){ m = {id:f.id, bth:f.bth, inicio:f.inicio, subidas:[]}; S.mios.push(m); }
@@ -586,21 +679,34 @@ function soporteHTML(){
   if(sel){
     h += `<h3 style="margin-top:0">B-T-H-${esc(sel.BTH)} ${tag(sel.ESTADO)} <span class="tag info">${TIPOS[sel.TIPO_TRABAJO] || 'Preventivo'}</span></h3><p class="hint">${esc(sel.USUARIO_AGDP || 'BTH no encontrado en TABLET')} · ${esc(sel.TIPO_TOLVA || '—')} · técnico ${esc(sel.TECNICO)} · inicio ${fechaCorta(sel.INICIO)} · GPS ${esc(sel.GPS)} · ${esc(sel.ID)}</p>`;
     h += `<div class="obsbox"><div class="ot">Observaciones del técnico</div>${sel.OBS ? esc(sel.OBS).replace(/\n/g, '<br>') : '<span class="muted">Sin observaciones.</span>'}</div>`;
-    const map = {icaja:'R_INST_CAJA',itab:'R_INST_TABLET',isens:'R_INST_SENSOR',icabl:'R_INST_CABLEADO',conec:'R_CONECTORES',deriv:'R_DERIVADORA',bal:'R_BALANZA',fant:'R_FANTASMA',sens:'R_SENSOR',desc:'R_DESCARGA',carga:'R_CARGA'};
+    if(sel.ADULTERADO === 'SI') h += `<div class="errors" style="margin:10px 0"><b>Al llegar encontró algo adulterado o mal puesto:</b><br>${esc(sel.DETALLE_ADULTERADO || '').replace(/\n/g, '<br>')}</div>`;
+    const siNo = (v, bien, mal) => v === 'SI' ? `<span class="tag ok">${bien}</span>` : v === 'NO' ? `<span class="tag bad">${mal}</span>` : '—';
+    const tension = sel.TENSION_V === '' || sel.TENSION_V === undefined ? '—' : (Number(sel.TENSION_V) < 11.5 || Number(sel.TENSION_V) > 14 ? `<span class="tag bad">${esc(fmtNum(sel.TENSION_V))} V</span>` : `<span class="tag ok">${esc(fmtNum(sel.TENSION_V))} V</span>`);
+    h += `<div class="evrow"><span>Al llegar: algo adulterado o mal puesto</span><span>${sel.ADULTERADO === 'SI' ? '<span class="tag bad">Sí</span>' : sel.ADULTERADO === 'NO' ? 'No' : '—'}</span></div>
+      <div class="evrow"><span>Polaridad en la bornera</span><span>${siNo(sel.POLARIDAD_OK, 'Bien', 'Invertida')}</span></div>
+      <div class="evrow"><span>Tensión en la entrada a la caja</span><span>${tension}</span></div>
+      <div class="evrow"><span>Pines de la entrada de celdas</span><span>${siNo(sel.PINES_CELDAS_OK, 'Parejos y firmes', 'Hundidos o con juego')}</span></div>
+      <div class="evrow"><span>Limpiacontactos</span><span>${sel.LIMPIACONTACTOS === 'SI' ? 'Sí' : '—'}</span></div>
+      <div class="evrow"><span>Caja Corvus sellada al cerrar</span><span>${sel.CAJA_SELLADA === 'SI' ? 'Sí' : '—'}</span></div>
+      <div class="evrow"><span>Sensor: Automática al llegar</span><span>${siNo(sel.SENSOR_AUTO_INICIAL, 'Sí', 'No')}</span></div>
+      <div class="evrow"><span>Sensor firme, sin juego</span><span>${siNo(sel.SENSOR_FIRME, 'Sí', 'Con juego')}</span></div>
+      <div class="evrow"><span>Sensor: distancia al metal</span><span>${sel.SENSOR_DIST_CM === '' || sel.SENSOR_DIST_CM === undefined ? '—' : (Number(sel.SENSOR_DIST_CM) < 0.3 || Number(sel.SENSOR_DIST_CM) > 0.5 ? '<span class="tag bad">' : '<span class="tag ok">') + esc(fmtNum(sel.SENSOR_DIST_CM)) + ' cm</span>'}</span></div>
+      <div class="evrow"><span>Sensor: luz roja</span><span>${siNo(sel.SENSOR_LUZ, 'Enciende', 'No enciende')}</span></div>`;
+    const map = {icaja:'R_INST_CAJA',itab:'R_INST_TABLET',isens:'R_INST_SENSOR',icabl:'R_INST_CABLEADO',alim:'R_ALIMENTACION',conec:'R_CONECTORES',deriv:'R_DERIVADORA',bal:'R_BALANZA',fant:'R_FANTASMA',sens:'R_SENSOR',desc:'R_DESCARGA',carga:'R_CARGA'};
     const tipoSel = sel.TIPO_TRABAJO || 'PREVENTIVO';
-    itemsDe(tipoSel).forEach(it => { const v = sel[map[it.k]] || ''; h += `<div class="evrow"><span>${it.t}</span><span>${v === 'OK' ? '<span class="tag ok">OK</span>' : v === 'FALLA' ? '<span class="tag bad">Falla</span>' : v === 'NA' ? '<span class="tag">No aplica</span>' : '<span class="tag warn">sin responder</span>'}</span></div>`; });
+    itemsDe(tipoSel).filter(it => !it.sinRes).forEach(it => { const v = sel[map[it.k]] || ''; h += `<div class="evrow"><span>${it.t}</span><span>${v === 'OK' ? '<span class="tag ok">OK</span>' : v === 'FALLA' ? '<span class="tag bad">Falla</span>' : v === 'NA' ? '<span class="tag">No aplica</span>' : '<span class="tag warn">sin responder</span>'}</span></div>`; });
     h += `<div class="evrow"><span>Peso fantasma</span><span>${sel.KG_FANTASMA === '' || sel.KG_FANTASMA === undefined ? '—' : esc(sel.KG_FANTASMA) + ' kg'}</span></div>
       <div class="evrow"><span>Kg se movían al mover el cable azul</span><span>${sel.CONEC_KG_SE_MOVIAN === 'SI' ? '<span class="tag warn">Sí: hay video antes y después</span>' : esc(sel.CONEC_KG_SE_MOVIAN || '—')}</span></div>
       <div class="evrow"><span>Caja derivadora sellada</span><span>${esc(sel.SELLADO || '—')}</span></div>
       <div class="evrow"><span>Repuestos</span><span>${esc(sel.REPUESTOS || 'ninguno')}</span></div>
       <div class="evrow"><span>Conformidad</span><span>${esc(sel.RECIBE)}</span></div>`;
     if(sel.ESTADO === 'INCOMPLETO' && sel.FALTANTES) h += `<div class="errors" style="margin:10px 0"><b>Guardado incompleto. Falta:</b><br>${esc(sel.FALTANTES).replace(/\n/g, '<br>')}</div>`;
-    h += '<div class="galeria">' + sel.archivos.map(a => {
+    h += '<div class="galeria">' + sel.archivos.slice().sort((x, y) => String(x.capturado || '').localeCompare(String(y.capturado || ''))).map(a => {
       const v = S.sop.vistos[a.fileId];
       const cont = !v ? `<button data-ver="${esc(a.fileId)}">Ver ${esc(a.tipo)} (${Math.round(a.bytes / 1024)} KB)</button>` : v === 'cargando' ? '<button disabled>Cargando…</button>' :
         !/^(image|video)\/[a-z0-9.+-]+$/.test(v.mime || '') ? '<p class="hint">Formato no previsualizable.</p>' :
         v.mime.startsWith('video') ? `<video controls playsinline src="data:${v.mime};base64,${v.datos}"></video>` : `<img src="data:${v.mime};base64,${v.datos}" alt="">`;
-      return `<div class="ga">${cont}${esc(a.clave)} · ${esc(a.item)}</div>`;
+      return `<div class="ga">${cont}${esc(rotuloFoto(a.clave.replace(/x[0-9]+$/, '')))}${/x[0-9]+$/.test(a.clave) ? ' (adicional)' : ''}${a.capturado ? ' · ' + fechaCorta(a.capturado) : ''}</div>`;
     }).join('') + '</div>';
     if(sel.CARPETA_URL) h += `<p class="hint"><a href="${esc(sel.CARPETA_URL)}" target="_blank" rel="noopener">Abrir la carpeta en Drive</a> (necesita acceso con la cuenta dueña)</p>`;
     h += `<div class="webbox"><div class="wt">Paso de Soporte en AGDP Web</div><ol style="font-size:.9rem;margin:0;padding-left:20px">
@@ -650,6 +756,7 @@ function bind(){
   $$('.pills[data-tipo]').forEach(p => p.querySelectorAll('button').forEach(b => b.onclick = () => { S.form.tipo = b.dataset.v; render(); guardarBorrador(); }));
   $$('.pills[data-item]').forEach(p => p.querySelectorAll('button').forEach(b => b.onclick = () => { S.form.r[p.dataset.item] = b.dataset.v; render(); guardarBorrador(); }));
   $$('[data-foto]').forEach(b => b.onclick = () => tomarFoto(b.dataset.foto, b.dataset.item));
+  $$('[data-ej]').forEach(b => b.onclick = ev => { ev.preventDefault(); verEjemplo(b.dataset.ej, b.dataset.ejt); });
   $$('[data-video]').forEach(b => b.onclick = () => grabarVideo(b.dataset.video, b.dataset.item));
   $$('[data-rep]').forEach(i => i.onchange = () => {
     const s = new Set(S.form.repuestos); i.checked ? s.add(i.dataset.rep) : s.delete(i.dataset.rep);

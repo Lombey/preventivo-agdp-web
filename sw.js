@@ -1,6 +1,6 @@
 // Guarda la web en el celular para que abra sin señal. Los pedidos a Apps Script no pasan por la caché.
-const CACHE = 'preventivo-v15';
-const ARCHIVOS = ['./', 'index.html', 'estilos.css', 'config.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'favicon.png', 'logo-corvus.png', 'logo-corvus-blanco.png'];
+const CACHE = 'preventivo-v16';
+const ARCHIVOS = ['./', 'index.html', 'estilos.css', 'config.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'favicon.png', 'logo-corvus.png', 'logo-corvus-blanco.png', 'ejemplos/caja-interior.jpg', 'ejemplos/luces-placa.jpg', 'ejemplos/pines-celda.jpg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));

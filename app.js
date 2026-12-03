@@ -44,14 +44,14 @@ const ITEMS = [
     fotos:[['deriv0','Foto de la caja derivadora cerrada, como la encontraste',{ini:true, enc:'Antes de abrirla: tapa, prensacables y sellado.'}],['deriv1','Foto del interior de la caja destapada',{enc:'Toda la caja abierta: conectores, cables y si hay agua, humedad o tierra.'}],['deriv2','Foto de la caja cerrada y sellada',{enc:'Tapa, prensacables y sellado: que no pueda entrar agua.'}]], sellado:true},
   {k:'bal', t:'Balanza estable y cero', crit:'Etiqueta Estable encendida, sin alerta CELDA DESCONECTADA, cero correcto. El peso reacciona a una carga y vuelve a Estable.', fotos:[['cab','Foto de la pantalla de la tablet con el peso (parte de arriba)']]},
   {k:'fant', t:'Sin peso fantasma del tubo', crit:'Antes, en la tablet elegí el establecimiento, el lote no identificado y el destino MANTENIMIENTO. Con la tolva parada, abrí el tubo como si fuera una descarga y cerralo: el neto casi no cambia. Aceptable: menos de 40 kg. Ideal: 0 a 20 kg.', fotos:[], video:'vfant', kg:true},
-  {k:'sens', t:'Sensor inductivo', crit:'Primero, sin tocar nada: abrí el tubo y filmá la tablet para ver si aparece la etiqueta Automática. Después revisá la colocación: firme, sin juego y a 0,3 a 0,5 cm del metal. Si la luz roja no enciende, sacalo del soporte y acercale un metal al cabezal. Si sigue sin encender, cambialo por un repuesto y probalo.',
+  {k:'sens', t:'Sensor inductivo', crit:'Primero, sin tocar nada: abrí el tubo y filmá la tablet para ver si aparece la etiqueta Automática. Después revisá la colocación: firme, sin juego y a 0,3 a 0,5 cm de la chapa testigo. Si la luz roja no enciende, sacalo del soporte y acercale un metal al cabezal. Si sigue sin encender, cambialo por un repuesto y probalo.',
     fotos:[['vsens0','Video: abrí el tubo como lo encontraste y filmá si aparece Automática en la tablet',{ini:true, video:true}],
-      ['senscol','Foto de la colocación del sensor',{enc:'De costado: que se vea el soporte y la distancia entre el cabezal y el metal.'}],
-      ['sensled','Foto del sensor con la luz roja encendida',{enc:'Con el metal frente al cabezal: que se vea la luz roja.'}]],
+      ['senscol','Foto de la colocación del sensor',{enc:'De costado: que se vea el soporte y la distancia entre el cabezal y la chapa testigo.'}],
+      ['sensled','Foto del sensor con la luz roja encendida',{enc:'Con la chapa testigo frente al cabezal: que se vea la luz roja.'}]],
     pregs:[{campo:'sensAuto', dato:'responder si apareció Automática al abrir el tubo', pregunta:'Al abrir el tubo, ¿apareció Automática?', ops:[['SI','Sí'],['NO','No']], malo:'NO'},
       {campo:'sensFirme', dato:'responder si el sensor está firme', pregunta:'¿El sensor está firme en el soporte, sin juego?', ops:[['SI','Sí'],['NO','No, tenía juego']], malo:'NO'},
-      {campo:'sensLuz', dato:'responder si enciende la luz roja', pregunta:'¿Enciende la luz roja al acercarle metal?', ops:[['SI','Sí'],['NO','No: fuera del soporte con metal tampoco']], malo:'NO'}],
-    medida:{campo:'sensDist', label:'Distancia entre el cabezal y el metal', unidad:'cm', min:0.3, max:0.5}, quedo:true},
+      {campo:'sensLuz', dato:'responder si enciende la luz roja', pregunta:'¿Enciende la luz roja con la chapa testigo enfrente?', ops:[['SI','Sí'],['NO','No: fuera del soporte con metal tampoco']], malo:'NO'}],
+    medida:{campo:'sensDist', label:'Distancia entre el cabezal y la chapa testigo', unidad:'cm', min:0.3, max:0.5}, quedo:true},
   {k:'desc', t:'Descarga automática de prueba', crit:'Al mover el tubo o el volquete, aparece la etiqueta Automática y la descarga cierra sola. Destino PREVENTIVO.', fotos:[['disp','Foto del DISPLAY con la etiqueta Automática']], prueba:true},
   {k:'fin', sinRes:true, t:'Cómo quedó', crit:'Al terminar, con todo cerrado y enchufado.', fotos:[['fintolva','Foto de la tolva completa al terminar',{enc:'El mismo encuadre que la foto de llegada.'}]]},
 ];
@@ -700,7 +700,7 @@ function soporteHTML(){
       <div class="evrow"><span>Caja Corvus sellada al cerrar</span><span>${sel.CAJA_SELLADA === 'SI' ? 'Sí' : '—'}</span></div>
       <div class="evrow"><span>Sensor: Automática al llegar</span><span>${siNo(sel.SENSOR_AUTO_INICIAL, 'Sí', 'No')}</span></div>
       <div class="evrow"><span>Sensor firme, sin juego</span><span>${siNo(sel.SENSOR_FIRME, 'Sí', 'Con juego')}</span></div>
-      <div class="evrow"><span>Sensor: distancia al metal</span><span>${sel.SENSOR_DIST_CM === '' || sel.SENSOR_DIST_CM === undefined ? '—' : (Number(sel.SENSOR_DIST_CM) < 0.3 || Number(sel.SENSOR_DIST_CM) > 0.5 ? '<span class="tag bad">' : '<span class="tag ok">') + esc(fmtNum(sel.SENSOR_DIST_CM)) + ' cm</span>'}</span></div>
+      <div class="evrow"><span>Sensor: distancia a la chapa testigo</span><span>${sel.SENSOR_DIST_CM === '' || sel.SENSOR_DIST_CM === undefined ? '—' : (Number(sel.SENSOR_DIST_CM) < 0.3 || Number(sel.SENSOR_DIST_CM) > 0.5 ? '<span class="tag bad">' : '<span class="tag ok">') + esc(fmtNum(sel.SENSOR_DIST_CM)) + ' cm</span>'}</span></div>
       <div class="evrow"><span>Sensor: luz roja</span><span>${siNo(sel.SENSOR_LUZ, 'Enciende', 'No enciende')}</span></div>`;
     if(sel.NO_VERIFICADO) h += `<div class="errors" style="margin:10px 0"><b>Puntos que el técnico no pudo verificar:</b><br>${esc(sel.NO_VERIFICADO).replace(/\n/g, '<br>')}</div>`;
     const map = {icaja:'R_INST_CAJA',itab:'R_INST_TABLET',isens:'R_INST_SENSOR',icabl:'R_INST_CABLEADO',alim:'R_ALIMENTACION',conec:'R_CONECTORES',deriv:'R_DERIVADORA',bal:'R_BALANZA',fant:'R_FANTASMA',sens:'R_SENSOR',desc:'R_DESCARGA',carga:'R_CARGA'};

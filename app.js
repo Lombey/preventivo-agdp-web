@@ -22,6 +22,8 @@ const ITEMS = [
     fotos:[['abor','Foto de la bornera donde toma los 12 V',{enc:'De cerca: que se lea el + y el − y qué cable va en cada uno.'}],['ahem','Foto de la ficha hembra del cargador',{enc:'De cerca: el estado de la ficha y de los cables.'}],['aext','Foto de la unión con el alargue',{enc:'La unión completa, ficha o empalme.'}],['aent','Foto de la ficha de alimentación enchufada en la caja Corvus',{enc:'De cerca, como estaba enchufada.'}],
       ['atest','Foto del tester midiendo en la ficha de entrada a la caja',{enc:'Que se lea el número del tester y se vean las puntas en la ficha.'}]],
     medida:{campo:'tension', label:'Tensión en la ficha de entrada a la caja Corvus', unidad:'V', min:11.5, max:14},
+    na:{txt:'No se puede probar: no está el tractor', hint:'La alimentación del tractor queda sin verificar: que el resto funcione con otra fuente no garantiza que funcione al conectarlo al tractor. Avisale al cliente que es por no tenerlo disponible; queda escrito arriba de su firma. Alimentá el equipo con otra fuente de 12 V en buen estado y seguí con el resto de las pruebas.',
+      foto:['afuente','Foto de la fuente con la que alimentaste el equipo',{enc:'Que se vea la fuente y la conexión a la ficha de entrada de la caja.'}]},
     pregs:[{campo:'polaridad', dato:'responder si la polaridad estaba bien', pregunta:'¿Positivo y negativo estaban bien en la bornera?', ops:[['SI','Sí'],['NO','No, invertidos']], malo:'NO'}], quedo:true},
   {k:'carga', t:'Carga de la tablet', crit:'Medí con el tester que llegue energía a la ficha hembra. Enchufá el cargador del equipo y su cable en la tablet: tiene que mostrar que carga. Si no carga, probá otro cargador o cable; lo que cambies, marcalo en Repuestos.',
     fotos:[['cargah','Foto del tester midiendo en la ficha hembra',{enc:'Que se lea el número del tester y se vean las puntas en la ficha.'}],['carga','Foto de la tablet cargando',{enc:'Con el cargador enchufado: que se vea el ícono o el aviso de carga.'}]]},
@@ -55,6 +57,7 @@ const itemsDe = tipo => ITEMS.filter(it => !it.tipo || it.tipo === tipo);
 // Fotos que pide un punto según el tipo de trabajo y sus respuestas, en el orden en que se sacan.
 const fotoInicial = (it, tipo) => tipo === 'PREVENTIVO' ? it.fotos.find(x => x[2] && x[2].ini) : null;
 function fotosDe(it, f){
+  if(f.r[it.k] === 'NA') return it.na && it.na.foto ? [it.na.foto] : [];
   const base = it.fotos.filter(x => !(x[2] && x[2].ini) || f.tipo === 'PREVENTIVO'), out = base.slice();
   (it.pregs || []).forEach(q => { if(q.foto && f[q.campo] === q.malo) out.push(q.foto); });
   (it.fotosFin || []).forEach(x => out.push(x));
@@ -357,8 +360,8 @@ function formHTML(){
     const r = f.r[it.k];
     h += `<div class="sec" data-sec="${it.k}"><h4>${n + 1}. ${it.t}</h4><p class="crit">${it.crit}</p>`;
     if(llegadaPend && it.k !== 'lleg'){ h += '<p class="hint warn">Primero sacá las fotos del punto 1, antes de tocar nada.</p></div>'; return; }
-    if(!it.sinRes) h += `<div class="pills" data-item="${it.k}">${['OK','FALLA','NA'].map(v => `<button data-v="${v}" aria-pressed="${r === v}">${v === 'NA' ? 'No aplica' : v === 'FALLA' ? 'Falla' : 'OK'}</button>`).join('')}</div>`;
-    if(r === 'NA'){ h += '</div>'; return; }
+    if(!it.sinRes) h += `<div class="pills" data-item="${it.k}">${['OK','FALLA','NA'].map(v => `<button data-v="${v}" aria-pressed="${r === v}">${v === 'NA' ? (it.na ? it.na.txt : 'No aplica') : v === 'FALLA' ? 'Falla' : 'OK'}</button>`).join('')}</div>`;
+    if(r === 'NA'){ if(it.na) h += `<p class="hint warn">${it.na.hint}</p>` + (it.na.foto ? fotoHTML(f, it, it.na.foto) : ''); h += '</div>'; return; }
     const ini = fotoInicial(it, f.tipo);
     if(ini && !f.cap[ini[0]]){ h += fotoHTML(f, it, ini) + '<p class="hint warn">Primero la foto de cómo lo encontraste, antes de tocar nada. Después aparece el resto del punto.</p></div>'; return; }
     if(it.sellado) h += `<div class="field"><label>¿Se selló la caja?</label><select data-f="sellado"><option value="">—</option>${['Sí','No hizo falta'].map(o => `<option ${f.sellado === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
@@ -403,7 +406,7 @@ function formHTML(){
     <div class="checks">${REPUESTOS.map(x => `<label><input type="checkbox" data-rep="${esc(x)}" ${f.repuestos.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</div></div>`;
   const hayFalla = Object.values(f.r).includes('FALLA');
   h += `<div class="sec"><h4>Observaciones</h4><div class="field"><label>Qué falló y qué se hizo ${hayFalla ? '<span class="req">*</span>' : ''}</label><textarea data-f="obs">${esc(f.obs || '')}</textarea></div></div>`;
-  h += `<div class="sec"><h4>Conformidad del cliente</h4><div class="field"><label>Nombre y apellido de quien recibe <span class="req">*</span></label><input type="text" data-f="recibe" value="${esc(f.recibe || '')}"></div>
+  h += `<div class="sec"><h4>Conformidad del cliente</h4>${f.r.alim === 'NA' ? '<p class="hint warn" style="font-weight:600">El cliente no tuvo el tractor disponible: la alimentación del equipo desde el tractor quedó sin verificar. Que el resto haya funcionado con otra fuente no garantiza que funcione al conectarlo al tractor.</p>' : ''}<div class="field"><label>Nombre y apellido de quien recibe <span class="req">*</span></label><input type="text" data-f="recibe" value="${esc(f.recibe || '')}"></div>
     <div class="field"><label>Firma <span class="req">*</span></label><canvas class="sig" id="sig"></canvas><div class="sigrow"><span class="hint" id="sigHint">${f.firma ? 'Firma cargada' : 'Firmar con el dedo'}</span><button class="textbtn" data-act="borrarfirma">Borrar</button></div></div></div>`;
   if(S.err.length) h += `<div class="errors">${S.err.map(esc).join('<br>')}</div>`;
   return h + `<div id="zonaGuardar">${botonHTML()}</div>`;
@@ -420,7 +423,7 @@ function requisitos(){
   itemsDe(f.tipo).forEach((it, i) => {
     const n = i + 1, r = f.r[it.k], p = `Punto ${n} (${it.t})`, a = (ok, dato) => add(ok, n, dato, `${p}: falta ${dato}.`);
     if(!it.sinRes) a(r, 'el resultado');
-    if(r === 'NA') return;
+    if(r === 'NA'){ fotosDe(it, f).forEach(([k, lbl]) => a(f.cap[k], 'la ' + lbl.charAt(0).toLowerCase() + lbl.slice(1))); return; }
     fotosDe(it, f).forEach(([k, lbl]) => a(f.cap[k], (/^foto/i.test(lbl) ? 'la ' : '') + lbl.charAt(0).toLowerCase() + lbl.slice(1)));
     [...(it.pregs || []), ...(it.pregsFin || [])].forEach(q => {
       a(f[q.campo], q.dato);
@@ -615,7 +618,7 @@ function quitarExtra(k){ const cap = Object.assign({}, S.form.cap); Reflect.dele
 /* ---------- Guardar ---------- */
 function clavesEsperadas(){
   const f = S.form, ks = [];
-  itemsDe(f.tipo).forEach(it => { if(f.r[it.k] === 'NA') return; fotosDe(it, f).forEach(([k]) => ks.push(k)); extrasDe(it.k).forEach(k => ks.push(k)); if(it.antes && f[it.antes.campo] === 'SI') ks.push(it.antes.video); if(it.video) ks.push(it.video); });
+  itemsDe(f.tipo).forEach(it => { if(f.r[it.k] === 'NA') return fotosDe(it, f).forEach(([k]) => ks.push(k)); fotosDe(it, f).forEach(([k]) => ks.push(k)); extrasDe(it.k).forEach(k => ks.push(k)); if(it.antes && f[it.antes.campo] === 'SI') ks.push(it.antes.video); if(it.video) ks.push(it.video); });
   ks.push('firma');
   return ks;
 }
@@ -694,7 +697,7 @@ function soporteHTML(){
       <div class="evrow"><span>Sensor: luz roja</span><span>${siNo(sel.SENSOR_LUZ, 'Enciende', 'No enciende')}</span></div>`;
     const map = {icaja:'R_INST_CAJA',itab:'R_INST_TABLET',isens:'R_INST_SENSOR',icabl:'R_INST_CABLEADO',alim:'R_ALIMENTACION',conec:'R_CONECTORES',deriv:'R_DERIVADORA',bal:'R_BALANZA',fant:'R_FANTASMA',sens:'R_SENSOR',desc:'R_DESCARGA',carga:'R_CARGA'};
     const tipoSel = sel.TIPO_TRABAJO || 'PREVENTIVO';
-    itemsDe(tipoSel).filter(it => !it.sinRes).forEach(it => { const v = sel[map[it.k]] || ''; h += `<div class="evrow"><span>${it.t}</span><span>${v === 'OK' ? '<span class="tag ok">OK</span>' : v === 'FALLA' ? '<span class="tag bad">Falla</span>' : v === 'NA' ? '<span class="tag">No aplica</span>' : '<span class="tag warn">sin responder</span>'}</span></div>`; });
+    itemsDe(tipoSel).filter(it => !it.sinRes).forEach(it => { const v = sel[map[it.k]] || ''; h += `<div class="evrow"><span>${it.t}</span><span>${v === 'OK' ? '<span class="tag ok">OK</span>' : v === 'FALLA' ? '<span class="tag bad">Falla</span>' : v === 'NA' ? `<span class="tag ${it.na ? 'bad' : ''}">${it.na ? 'Sin verificar: el cliente no tenía el tractor' : 'No aplica'}</span>` : '<span class="tag warn">sin responder</span>'}</span></div>`; });
     h += `<div class="evrow"><span>Peso fantasma</span><span>${sel.KG_FANTASMA === '' || sel.KG_FANTASMA === undefined ? '—' : esc(sel.KG_FANTASMA) + ' kg'}</span></div>
       <div class="evrow"><span>Kg se movían al mover el cable azul</span><span>${sel.CONEC_KG_SE_MOVIAN === 'SI' ? '<span class="tag warn">Sí: hay video antes y después</span>' : esc(sel.CONEC_KG_SE_MOVIAN || '—')}</span></div>
       <div class="evrow"><span>Caja derivadora sellada</span><span>${esc(sel.SELLADO || '—')}</span></div>

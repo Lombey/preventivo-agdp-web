@@ -108,3 +108,10 @@ textarea{min-height:70px;resize:vertical}
 .ejcaja{background:#fff;border-radius:12px;padding:12px;max-width:520px;width:100%;max-height:100%;overflow:auto;text-align:center}
 .ejcaja .ejt{font-weight:600;margin-bottom:8px;text-align:left}
 .ejcaja img{width:100%;border-radius:8px;display:block;margin-bottom:10px}
+
+/* Polaridad: + y − como insignias, con muestras del color del cable */
+.polrow{display:flex;align-items:center;gap:6px;margin:6px 0;flex-wrap:wrap}
+.pol{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;font-weight:700;font-size:1.15rem;line-height:1;color:#fff;flex:none}
+.pol.pos{background:#d32f2f}
+.pol.neg{background:#1f1f1f}
+.cc{display:inline-block;width:12px;height:12px;border-radius:3px;margin:0 3px 0 2px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}

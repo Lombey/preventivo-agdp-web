@@ -12,7 +12,7 @@ const TIPOS = {PREVENTIVO:'Preventivo', INSTALACION:'Instalación nueva'};
 const VIDEO_CABLE_AZUL = 'https://drive.google.com/file/d/12hmM7Nl4CUu1UfhIVKlX1RoUuHJhzIyJ/view';
 const ITEMS = [
   {k:'lleg', tipo:'PREVENTIVO', sinRes:true, t:'Llegada: cómo está el equipo, sin tocar nada', crit:'Antes de tocar cables o abrir la caja. Lo que encontrás es la evidencia de cómo trabajaba el equipo: un cable cambiado, un puente o una pieza fuera de lugar se ve acá y no después.',
-    fotos:[['lltolva','Foto de la tolva completa, de lejos',{enc:'Que se vea la tolva entera y dónde está la caja Corvus.'}]],
+    fotos:[['lltolva','Foto de la caja Corvus instalada, de frente',{enc:'A unos pasos: que se vea la caja montada en la monotolva y cómo está puesta. No hace falta la tolva entera.'}],['llcost','Foto de la caja Corvus instalada, de costado',{enc:'A unos pasos, desde el costado: que se vea cómo está fijada y por dónde salen los cables.'}]],
     pregs:[{campo:'adulterado', dato:'responder si encontraste algo adulterado', pregunta:'¿Encontraste algo adulterado, puenteado, mal puesto o roto?', ops:[['SI','Sí'],['NO','No']], malo:'SI', foto:['lladult','Foto de lo que encontraste',{enc:'De cerca, antes de arreglarlo.'}], texto:['adultDesc','Qué encontraste']}]},
   {k:'icaja', tipo:'INSTALACION', sinNA:true, t:'Instalación de la caja', crit:'Caja Corvus fijada, con los conectores hacia abajo y protegida del agua y de golpes.', fotos:[['icaja','Foto de la caja instalada']]},
   {k:'itab', tipo:'INSTALACION', sinNA:true, t:'Instalación de la tablet', crit:'Holder firme en la cabina, tablet a la vista del operario y cargador conectado.', fotos:[['itab','Foto de la tablet instalada en la cabina']]},
@@ -58,7 +58,7 @@ const ITEMS = [
   {k:'desc', t:'Descarga automática de prueba', crit:'Al mover el tubo o el volquete, aparece la etiqueta Automática y la descarga cierra sola. Destino MANTENIMIENTO.', fotos:[['disp','Foto del DISPLAY con la etiqueta Automática']], prueba:true, quedo:false},
   {k:'cam', opcional:true, sinNA:true, quedo:false, t:'Cámara (opcional)', crit:'Opcional. Con la tolva parada y el tubo abierto, la salida del tubo se ve bien en la pestaña CAMARA. Si el equipo no tiene cámara, marcá No tiene cámara. Si no la revisaste, dejalo sin marcar.',
     fotos:[['cam','Foto de la pestaña CAMARA con el tubo abierto',{enc:'Que se vea la salida del tubo en la pantalla.'}]], ops:[['OK','Funciona bien'],['FALLA','Con falla'],['NO_TIENE','No tiene cámara']]},
-  {k:'fin', sinRes:true, t:'Cómo quedó', crit:'Al terminar, con todo cerrado y enchufado.', fotos:[['fintolva','Foto de la tolva completa al terminar',{enc:'El mismo encuadre que la foto de llegada.'}]]},
+  {k:'fin', sinRes:true, t:'Cómo quedó', crit:'Al terminar, con todo cerrado y enchufado.', fotos:[['fintolva','Foto de la caja Corvus instalada al terminar, de frente',{enc:'El mismo encuadre que la foto de frente de la llegada.'}]]},
 ];
 const itemsDe = tipo => ITEMS.filter(it => !it.tipo || it.tipo === tipo);
 // Versión del formulario: los borradores sin v (v1) no exigen las reglas que se agregaron después.
@@ -377,8 +377,8 @@ function verEjemplo(src, titulo){
   ov.innerHTML = `<div class="ejcaja"><div class="ejt">Ejemplo: ${esc(titulo)}</div><img src="${esc(src)}" alt="Ejemplo"><button class="btn">Cerrar</button></div>`;
   ov.onclick = () => ov.remove(); document.body.appendChild(ov);
 }
-// Preventivo: la foto de la tolva al llegar (punto 1) destraba el resto de los puntos antes de tocar cables o abrir la caja.
-const llegadaPendiente = f => f.tipo === 'PREVENTIVO' && !f.cap.lltolva;
+// Preventivo: las fotos de la caja al llegar, de frente y de costado (punto 1), destraban el resto de los puntos antes de tocar cables o abrir la caja.
+const llegadaPendiente = f => f.tipo === 'PREVENTIVO' && !(f.cap.lltolva && f.cap.llcost);
 function formHTML(){
   const f = S.form, items = itemsDe(f.tipo);
   let h = `<div class="meta">Inicio ${fechaCorta(f.inicio)} · GPS <span id="metaGps">${esc(f.gps || 'buscando…')}</span><br>Hora y GPS los toma el celular.</div>`;

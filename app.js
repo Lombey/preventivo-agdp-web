@@ -172,11 +172,11 @@ async function procesarCola(forzar){
       if(!forzar && item.proximo && item.proximo > Date.now()){ if(item.tipo === 'checklist') trabados.add(item.id); continue; }
       try{
         const ms = 60000 + (item.kb || 1) * 20; // 1 min más 20 s por MB
-        const r = item.tipo === 'checklist' ? await api('checklist', {checklist: item.payload}, ms) : await api('archivo', {archivo: item.payload}, ms);
+        const r = item.tipo === 'checklist' ? await api('checklist', {checklist: item.payload}, ms) : item.tipo === 'nota' ? await api('nota', item.payload, ms) : await api('archivo', {archivo: item.payload}, ms);
         await colaBorrar(item.k);
         actualizarMio(item.id, m => {
           if(item.tipo === 'checklist'){ m.estado = r.estado || m.estado; m.bthValido = r.bthValido; }
-          else { m.subidas = [...new Set((m.subidas || []).concat(item.payload.clave))]; if(r.estado) m.estado = r.estado; }
+          else if(item.tipo === 'archivo'){ m.subidas = [...new Set((m.subidas || []).concat(item.payload.clave))]; if(r.estado) m.estado = r.estado; }
         });
         S.red = true; S.colaError = '';
       }catch(e){
@@ -302,7 +302,7 @@ function listaHTML(){
     const pct = m.esperados ? Math.round(100 * Math.min(env, m.esperados) / m.esperados) : 0;
     h += `<div class="row"><div class="avatar">${esc(m.bth)}</div><div class="txt"><div class="t1">B-T-H-${esc(m.bth)}</div>
       <div class="t2">${m.tipo ? TIPOS[m.tipo] + ' · ' : ''}${fechaCorta(m.inicio)} · ${Math.min(env, m.esperados)} de ${m.esperados} archivos enviados</div><div class="bar"><i style="width:${pct}%"></i></div>
-      ${tag(m.estado)}${m.bthValido === 'NO' ? ' <span class="tag bad">BTH no encontrado</span>' : ''}${m.tieneInforme ? ` <button class="textbtn" style="padding:2px 6px" data-pdf="${esc(m.id)}">Guardar PDF</button>` : ''}${m.motivo ? `<div class="t2" style="color:var(--bad)">${esc(m.motivo)}</div>` : ''}</div></div>`;
+      ${tag(m.estado)}${m.bthValido === 'NO' ? ' <span class="tag bad">BTH no encontrado</span>' : ''}${m.tieneInforme ? ` <button class="textbtn" style="padding:2px 6px" data-pdf="${esc(m.id)}">Guardar PDF</button>` : ''}${m.estado !== 'VALIDADO' ? ` <button class="textbtn" style="padding:2px 6px" data-nota="${esc(m.id)}">Agregar nota</button>` : ''}${m.motivo ? `<div class="t2" style="color:var(--bad)">${esc(m.motivo)}</div>` : ''}</div></div>`;
   });
   return h + `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px"><button class="btn-main" style="margin:0;width:100%" data-act="nuevoPrev">+ Preventivo</button><button class="btn-main" style="margin:0;width:100%;background:var(--brand)" data-act="nuevoInst">+ Instalación nueva</button></div><button class="textbtn" data-act="salir">Cerrar sesión</button>`;
 }
@@ -857,14 +857,14 @@ function soporteHTML(){
       <li>Confirmar el ícono de TIPO: Descarga automatica. (estado 3). Si dice Descarga manual en balanza. (28), el sensor no disparó.</li>
       <li>Confirmar que la posición coincide con el GPS del checklist.</li></ol></div>`;
     if(sel.MOTIVO_OBS) h += `<div class="errors" style="margin:10px 0">Observado: ${esc(sel.MOTIVO_OBS)}</div>`;
-    if(sel.ESTADO === 'VALIDADO') h += `<div class="okmsg">Validado por ${esc(sel.VALIDO)}: descarga ${esc(sel.ID_DESCARGA_WEB)}.</div>`;
+    if(sel.ESTADO === 'VALIDADO') h += `<div class="okmsg">Validado por ${esc(sel.VALIDO)}${sel.ID_DESCARGA_WEB ? ': descarga ' + esc(sel.ID_DESCARGA_WEB) : ' (sin descarga sincronizada al validar)'}.</div>`;
     else if(sel.ESTADO === 'INCOMPLETO') h += '<p class="hint">El técnico todavía no cerró el caso: se valida cuando lo complete.</p>';
     else {
       const completo = sel.ESTADO === 'COMPLETO' || (sel.ESTADO === 'OBSERVADO' && Number(sel.ARCHIVOS_RECIBIDOS) >= Number(sel.ARCHIVOS_ESPERADOS));
-      h += `<div class="field"><label>ID de la descarga en AGDP Web</label><input type="text" id="idDesc"></div>
+      h += `<div class="field"><label>ID de la descarga en AGDP Web (opcional)</label><input type="text" id="idDesc" placeholder="Si todavía no sincronizó, dejalo vacío"></div>
         <div class="field"><label>Motivo, si se observa</label><textarea id="motivo"></textarea></div>
         <div class="btnrow"><button class="btn ok" data-act="validar" ${completo ? '' : 'disabled'}>Validar</button><button class="btn bad" data-act="observar">Observar</button></div>
-        <p class="hint">${completo ? 'Validar exige el ID de la descarga encontrada.' : 'Faltan archivos por llegar: se valida cuando esté COMPLETO.'}</p>`;
+        <p class="hint">${completo ? 'El ID de descarga es opcional si la tablet todavía no sincronizó.' : 'Faltan archivos por llegar: se valida cuando esté COMPLETO.'}</p>`;
     }
   }
   return h + '</div></div>';
@@ -981,6 +981,34 @@ async function imprimirCerrado(id){
   const sel = Object.assign({}, guardado.sel, m ? {ESTADO: m.estado} : {});
   await imprimirHtml(informeHTML(sel, guardado.firma), sel.BTH, sel.INICIO);
 }
+function agregarNotaCerrado(id){
+  const m = S.mios.find(x => x.id === id);
+  if(!m || m.estado === 'VALIDADO') return;
+  const ov = document.createElement('div'); ov.className = 'ejov';
+  ov.innerHTML = `<div class="ejcaja" style="max-width:440px;width:100%"><div class="ejt">Agregar nota · B-T-H-${esc(m.bth)}</div>
+    <p class="hint" style="margin:0 0 8px">Se agrega al final de Observaciones con fecha y hora, sin borrar lo anterior. Disponible hasta que Soporte valide el caso.</p>
+    <textarea id="notaTxt" rows="4" placeholder="Escribí la aclaración o el dato que faltó…"></textarea>
+    <div class="btnrow" style="margin-top:10px"><button class="btn ok" id="notaOk">Guardar nota</button><button class="btn" style="background:var(--muted)" id="notaCancel">Cancelar</button></div></div>`;
+  ov.onclick = e => { if(e.target === ov) ov.remove(); };
+  ov.querySelector('#notaCancel').onclick = () => ov.remove();
+  ov.querySelector('#notaOk').onclick = async () => {
+    const texto = (ov.querySelector('#notaTxt').value || '').trim();
+    if(!texto){ alert('Escribí la nota antes de guardar.'); return; }
+    const creado = ahora(), nombre = (S.sesion && (S.sesion.nombre || S.sesion.usuario)) || '';
+    const linea = `[Nota ${fechaCorta(creado)} · ${nombre}] ${texto}`;
+    ov.remove();
+    await colaAgregar({tipo:'nota', id, kb:1, payload:{id, texto, creado}});
+    // Actualiza la copia local del informe para que el PDF ya incluya la nota aunque no haya señal.
+    const guardado = await kvLeer('informe:' + id).catch(() => null);
+    if(guardado && guardado.sel){
+      guardado.sel.OBS = guardado.sel.OBS ? guardado.sel.OBS + '\n' + linea : linea;
+      await kvGuardar('informe:' + id, guardado).catch(() => {});
+    }
+    await contarCola(); procesarCola();
+  };
+  document.body.appendChild(ov);
+  ov.querySelector('#notaTxt').focus();
+}
 function archivoSopHTML(a){
   const v = S.sop.vistos[a.fileId];
   const cont = !v ? `<button data-ver="${esc(a.fileId)}">Ver ${esc(a.tipo)} (${Math.round(a.bytes / 1024)} KB)</button>` : v === 'cargando' ? '<button disabled>Cargando…</button>' :
@@ -1010,6 +1038,7 @@ function bind(){
   $$('[data-verpunto]').forEach(b => b.onclick = () => verVarios(b.dataset.verpunto.split(',')));
   $$('[data-abrir]').forEach(b => b.onclick = () => abrirCaso(b.dataset.abrir));
   $$('[data-pdf]').forEach(b => b.onclick = () => imprimirCerrado(b.dataset.pdf));
+  $$('[data-nota]').forEach(b => b.onclick = () => agregarNotaCerrado(b.dataset.nota));
   $$('[data-descartar]').forEach(b => b.onclick = async () => {
     if(!confirm('¿Descartar este trabajo? Nunca se guardó: se pierde lo cargado en el celular.')) return;
     await kvBorrar('caso:' + b.dataset.descartar); S.casos = S.casos.filter(c => c.id !== b.dataset.descartar); guardarJSON('casos', S.casos); render();

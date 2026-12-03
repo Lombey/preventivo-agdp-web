@@ -27,12 +27,14 @@ const ITEMS = [
     pregs:[{campo:'polaridad', dato:'responder si la polaridad estaba bien', pregunta:'¿Positivo y negativo estaban bien en la bornera?', ops:[['SI','Sí'],['NO','No, invertidos']], malo:'NO'}], quedo:true},
   {k:'carga', t:'Carga de la tablet', crit:'Enchufá el cargador del equipo en la ficha hembra y su cable en la tablet: tiene que mostrar que carga. Si no carga, probá con otro cargador o cable; lo que cambies, marcalo en Repuestos. No midas la ficha hembra con el tester: se puede hacer un corto.',
     fotos:[['carga','Foto de la tablet cargando',{enc:'Con el cargador enchufado: que se vea el ícono o el aviso de carga.'}]]},
-  {k:'conec', t:'Caja Corvus: luces, pines de celdas y cable azul', crit:'Con la balanza encendida: abrí la caja, mirá las luces, revisá los pines de la entrada de celdas y probá el cable azul con la tablet al lado.',
+  {k:'conec', t:'Caja Corvus: luces, pines de celdas y cable azul', crit:'Con la caja encendida: el pulsador de encendido, debajo de la caja, tiene que estar hundido y con la luz verde encendida. Después abrí la caja, mirá las luces, revisá los pines de la entrada de celdas y probá el cable azul con la tablet al lado.',
     fotos:[['cjcerr','Foto de la caja cerrada, como la encontraste',{ini:true, enc:'Antes de abrirla: la tapa, los 4 tornillos y los cables que entran.'}],
+      ['cjbtn','Foto del pulsador de encendido',{ej:'ejemplos/pulsador.jpg', enc:'Debajo de la caja: el pulsador hundido y con la luz verde encendida.'}],
       ['cjint','Foto del interior al abrir',{ej:'ejemplos/caja-interior.jpg', enc:'Toda la placa y los cables. Se busca humedad, tierra, cables sueltos o soldaduras sin silicona.'}],
       ['cjluz','Foto de las luces de la placa',{ej:'ejemplos/luces-placa.jpg', enc:'Dos luces verdes en la placa, una fija y otra que titila. Atrás del módulo Bluetooth, una luz roja fija.'}],
       ['cjpin','Foto de los pines de la entrada de celdas',{ej:'ejemplos/pines-celda.jpg', enc:'Desenchufá el cable de celdas. De frente y de cerca: los 4 pines a la misma altura.'}]],
-    pregs:[{campo:'pines', dato:'responder si los pines están parejos y sin juego', pregunta:'Tocá cada pin. ¿Están todos a la misma altura y sin juego?', ops:[['SI','Sí'],['NO','No: hundido o con juego']], malo:'NO'},
+    pregs:[{campo:'pulsador', dato:'responder si el pulsador estaba hundido y con luz verde', pregunta:'¿El pulsador estaba hundido y con la luz verde encendida?', ops:[['SI','Sí'],['NO','No']], malo:'NO'},
+      {campo:'pines', dato:'responder si los pines están parejos y sin juego', pregunta:'Tocá cada pin. ¿Están todos a la misma altura y sin juego?', ops:[['SI','Sí'],['NO','No: hundido o con juego']], malo:'NO'},
       {campo:'limpia', dato:'confirmar que pasaste limpiacontactos', pregunta:'¿Pasaste limpiacontactos en los pines y en la ficha, y la dejaste secar antes de enchufar?', ops:[['SI','Sí']]}],
     video:'vconec', videoTxt:'Video: tablet al lado de la caja abierta mientras movés el cable azul de adentro y la ficha de afuera. Los kg no se mueven.', instructivo:VIDEO_CABLE_AZUL,
     antes:{campo:'conecMovia', pregunta:'¿Los kg se movían al mover el cable azul?', video:'vconeca', txt:'Video ANTES de arreglar: los kg se mueven al mover el cable', txtDespues:'Video DESPUÉS de arreglar: los kg ya no se mueven'},
@@ -642,7 +644,7 @@ async function guardarCaso(){
   // Solo sube lo esperado (un ítem pasado a No aplica no manda sus fotos) y lo nuevo o vuelto a capturar.
   const nuevos = archivos.filter(a => claves.includes(a.clave) && f.enviadas[a.clave] !== a.c.hora);
   const checklist = {id:f.id, tipo:f.tipo, bth:f.bth, inicio:f.inicio, gps:f.gps, r:Object.fromEntries(itemsDe(f.tipo).map(it => [it.k, f.r[it.k] || ''])),
-    sellado:f.sellado || '', conecMovia:f.conecMovia || '', adulterado:f.adulterado || '', adultDesc:f.adulterado === 'SI' ? (f.adultDesc || '') : '', polaridad:f.polaridad || '', pines:f.pines || '', limpia:f.limpia || '', cjsell:f.cjsell || '', tension:medidaNum(f.tension) ?? '', sensAuto:f.sensAuto || '', sensFirme:f.sensFirme || '', sensLuz:f.sensLuz || '', sensDist:medidaNum(f.sensDist) ?? '', kgFantasma:f.kgFantasma ?? '', hora:horaPrueba(f), repuestos:f.repuestos, obs:f.obs || '', recibe:f.recibe || '',
+    sellado:f.sellado || '', conecMovia:f.conecMovia || '', adulterado:f.adulterado || '', adultDesc:f.adulterado === 'SI' ? (f.adultDesc || '') : '', polaridad:f.polaridad || '', pines:f.pines || '', pulsador:f.pulsador || '', limpia:f.limpia || '', cjsell:f.cjsell || '', tension:medidaNum(f.tension) ?? '', sensAuto:f.sensAuto || '', sensFirme:f.sensFirme || '', sensLuz:f.sensLuz || '', sensDist:medidaNum(f.sensDist) ?? '', kgFantasma:f.kgFantasma ?? '', hora:horaPrueba(f), repuestos:f.repuestos, obs:f.obs || '', recibe:f.recibe || '',
     claves, parcial, faltantes: falta};
   let m = S.mios.find(x => x.id === f.id);
   if(!m){ m = {id:f.id, bth:f.bth, inicio:f.inicio, subidas:[]}; S.mios.push(m); }
@@ -688,6 +690,7 @@ function soporteHTML(){
     h += `<div class="evrow"><span>Al llegar: algo adulterado o mal puesto</span><span>${sel.ADULTERADO === 'SI' ? '<span class="tag bad">Sí</span>' : sel.ADULTERADO === 'NO' ? 'No' : '—'}</span></div>
       <div class="evrow"><span>Polaridad en la bornera</span><span>${siNo(sel.POLARIDAD_OK, 'Bien', 'Invertida')}</span></div>
       <div class="evrow"><span>Tensión en la entrada a la caja</span><span>${tension}</span></div>
+      <div class="evrow"><span>Pulsador hundido y con luz verde</span><span>${siNo(sel.PULSADOR_OK, 'Sí', 'No')}</span></div>
       <div class="evrow"><span>Pines de la entrada de celdas</span><span>${siNo(sel.PINES_CELDAS_OK, 'Parejos y firmes', 'Hundidos o con juego')}</span></div>
       <div class="evrow"><span>Limpiacontactos</span><span>${sel.LIMPIACONTACTOS === 'SI' ? 'Sí' : '—'}</span></div>
       <div class="evrow"><span>Caja Corvus sellada al cerrar</span><span>${sel.CAJA_SELLADA === 'SI' ? 'Sí' : '—'}</span></div>

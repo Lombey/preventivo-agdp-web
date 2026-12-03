@@ -1,5 +1,5 @@
 // Guarda la web en el celular para que abra sin señal. Los pedidos a Apps Script no pasan por la caché.
-const CACHE = 'preventivo-v14';
+const CACHE = 'preventivo-v15';
 const ARCHIVOS = ['./', 'index.html', 'estilos.css', 'config.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'favicon.png', 'logo-corvus.png', 'logo-corvus-blanco.png'];
 
 self.addEventListener('install', e => {
@@ -17,7 +17,9 @@ self.addEventListener('fetch', e => {
   // Solo se guarda una respuesta sana: un error de GitHub o la página de un Wi-Fi con portal no pisan la copia buena.
   const copiaGuardada = () => caches.match(e.request, { ignoreSearch: true })
     .then(r => r || (e.request.mode === 'navigate' ? caches.match('index.html') : undefined));
-  const red = fetch(e.request).then(r => {
+  // no-cache: GitHub Pages manda max-age=600 y sin esto el navegador sirve hasta 10 min la versión vieja; revalida con ETag, así que si no cambió no baja nada.
+  const pedido = e.request.mode === 'navigate' ? fetch(url.href, { cache: 'no-cache' }) : fetch(e.request, { cache: 'no-cache' });
+  const red = pedido.then(r => {
     if (r.ok && r.type === 'basic') { const copia = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copia)); return r; }
     return copiaGuardada().then(c => c || r);
   });

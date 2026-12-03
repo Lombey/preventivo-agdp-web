@@ -453,7 +453,7 @@ function itemHTML(f, it, n){
   }
   if(it.video){
     const c = f.cap[it.video];
-    const txt = it.antes && f[it.antes.campo] === 'SI' ? it.antes.txtDespues : it.videoFin && r === 'FALLA' ? it.videoFin.txtAntes : (it.videoTxt || 'Video de hasta 15 s');
+    const txt = it.antes && f[it.antes.campo] === 'SI' ? it.antes.txtDespues : it.videoFin && r === 'FALLA' ? it.videoFin.txtAntes : (it.videoTxt || 'Video de hasta ' + VIDEO_MAX_SEG + ' s');
     h += `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${it.video}" data-item="${it.k}"><span class="thumb">video</span>
       <span><span>${txt} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Graba en baja resolución, sin audio'}</span></span></button>
       ${it.instructivo ? `<a class="wa" target="_blank" rel="noopener" href="${esc(it.instructivo)}">Ver el video de cómo se hace</a>` : ''}
@@ -633,6 +633,7 @@ async function tomarFoto(clave, item){
 }
 
 /* ---------- Video ---------- */
+let VIDEO_MAX_SEG = 60;
 const blobAB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
 async function videoDeArchivo(clave, item){
   const f = S.form;
@@ -654,7 +655,7 @@ async function grabarVideo(clave, item){
   const mime = window.MediaRecorder && ['video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find(m => MediaRecorder.isTypeSupported(m));
   if(S.sinCamara || !mime || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return videoDeArchivo(clave, item);
   let stream = null;
-  try{ stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:20}}, audio:false}); }
+  try{ stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:15}}, audio:false}); }
   catch(e){ return sinCamaraApp(); }
   const f = S.form;
   const ov = document.createElement('div'); ov.className = 'rec';
@@ -668,7 +669,7 @@ async function grabarVideo(clave, item){
   ov.querySelector('#recBtn').onclick = () => {
     const btn = ov.querySelector('#recBtn');
     if(rec){ detener(); return; }
-    try{ rec = new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: 600000}); }
+    try{ rec = new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: 450000}); }
     catch(e){ cerrar(); return sinCamaraApp(); }
     rec.onerror = () => { cancelado = true; cerrar(); sinCamaraApp(); };
     rec.ondataavailable = e => { if(e.data.size) partes.push(e.data); };
@@ -684,7 +685,7 @@ async function grabarVideo(clave, item){
       render(); guardarBorrador();
     };
     rec.start(1000); t0 = Date.now(); btn.textContent = 'Detener';
-    timer = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); ov.querySelector('#recT').textContent = 'Grabando ' + s + ' s de 15'; if(s >= 15) detener(); }, 250);
+    timer = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); ov.querySelector('#recT').textContent = 'Grabando ' + s + ' s de ' + VIDEO_MAX_SEG; if(s >= VIDEO_MAX_SEG) detener(); }, 250);
   };
 }
 

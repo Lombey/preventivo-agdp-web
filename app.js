@@ -11,23 +11,24 @@ const TIPOS = {PREVENTIVO:'Preventivo', INSTALACION:'Instalación nueva'};
 // Resultado = cómo lo encontró (OK bien, FALLA con falla, NA no verificado); siempre lo deja andando. quedo:false evita la foto de cómo quedó con falla. fotosFin: fotos que van después del video.
 const VIDEO_CABLE_AZUL = 'https://drive.google.com/file/d/12hmM7Nl4CUu1UfhIVKlX1RoUuHJhzIyJ/view';
 const ITEMS = [
-  {k:'lleg', tipo:'PREVENTIVO', sinRes:true, t:'Llegada: cómo está el equipo, sin tocar nada', crit:'Antes de tocar cables, la caja o la tablet. Lo que encontrás es la evidencia de cómo trabajaba el equipo: un cable cambiado, un puente o una pieza fuera de lugar se ve acá y no después.',
-    fotos:[['lltolva','Foto de la tolva completa, de lejos',{enc:'Que se vea la tolva entera y dónde está la caja Corvus.'}],['lltab','Foto de la pantalla de la tablet tal como está',{enc:'Sin tocar la tablet: que se lea el peso, las etiquetas y las alertas.'}]],
+  {k:'lleg', tipo:'PREVENTIVO', sinRes:true, t:'Llegada: cómo está el equipo, sin tocar nada', crit:'Antes de tocar cables o abrir la caja. Lo que encontrás es la evidencia de cómo trabajaba el equipo: un cable cambiado, un puente o una pieza fuera de lugar se ve acá y no después.',
+    fotos:[['lltolva','Foto de la tolva completa, de lejos',{enc:'Que se vea la tolva entera y dónde está la caja Corvus.'}]],
     pregs:[{campo:'adulterado', dato:'responder si encontraste algo adulterado', pregunta:'¿Encontraste algo adulterado, puenteado, mal puesto o roto?', ops:[['SI','Sí'],['NO','No']], malo:'SI', foto:['lladult','Foto de lo que encontraste',{enc:'De cerca, antes de arreglarlo.'}], texto:['adultDesc','Qué encontraste']}]},
-  {k:'icaja', tipo:'INSTALACION', t:'Instalación de la caja', crit:'Caja Corvus fijada, con los conectores hacia abajo y protegida del agua y de golpes.', fotos:[['icaja','Foto de la caja instalada']]},
-  {k:'itab', tipo:'INSTALACION', t:'Instalación de la tablet', crit:'Holder firme en la cabina, tablet a la vista del operario y cargador conectado.', fotos:[['itab','Foto de la tablet instalada en la cabina']]},
-  {k:'isens', tipo:'INSTALACION', t:'Instalación del sensor', crit:'Sensor fijado según el mecanismo de descarga y con su cable sujeto.', fotos:[['isens','Foto del sensor instalado']]},
-  {k:'icabl', tipo:'INSTALACION', t:'Cableados', crit:'Alimentación, cable de celdas y cable del sensor sujetos, sin tramos sueltos ni roces.', fotos:[['icabl','Foto del recorrido del cableado']]},
+  {k:'icaja', tipo:'INSTALACION', sinNA:true, t:'Instalación de la caja', crit:'Caja Corvus fijada, con los conectores hacia abajo y protegida del agua y de golpes.', fotos:[['icaja','Foto de la caja instalada']]},
+  {k:'itab', tipo:'INSTALACION', sinNA:true, t:'Instalación de la tablet', crit:'Holder firme en la cabina, tablet a la vista del operario y cargador conectado.', fotos:[['itab','Foto de la tablet instalada en la cabina']]},
+  {k:'isens', tipo:'INSTALACION', sinNA:true, t:'Instalación del sensor', crit:'Sensor fijado según el mecanismo de descarga y con su cable sujeto.', fotos:[['isens','Foto del sensor instalado']]},
+  {k:'icabl', tipo:'INSTALACION', sinNA:true, t:'Cableados', crit:'Alimentación, cable de celdas y cable del sensor sujetos, sin tramos sueltos ni roces.', fotos:[['icabl','Foto del recorrido del cableado']]},
   {k:'alim', t:'Alimentación de 12 V', crit:'Revisá el cableado desde la bornera hasta la caja Corvus antes de desconectar nada.<span class="polrow"><span class="pol pos">+</span><b>Positivo:</b> cable <i class="cc" style="background:#d32f2f"></i>rojo o <i class="cc" style="background:#4fb3e8"></i>azul/celeste</span><span class="polrow"><span class="pol neg">−</span><b>Negativo:</b> cable <i class="cc" style="background:#1f1f1f"></i>negro o <i class="cc" style="background:#7a4a24"></i>marrón</span>Sin empalmes con cinta, cables pelados ni fichas flojas. Medí con el tester en la ficha de entrada a la caja: entre 11,5 y 14 V. Si algo estaba mal, marcá Lo encontré con falla y corregilo.',
     fotos:[['abor','Foto de la bornera donde toma los 12 V',{enc:'De cerca: que se lea el + y el − y qué cable va en cada uno.'}],['ahem','Foto de la ficha hembra del cargador',{enc:'De cerca: el estado de la ficha y de los cables.'}],['aext','Foto de la unión con el alargue',{enc:'La unión completa, ficha o empalme.'}],['aent','Foto de la ficha de alimentación enchufada en la caja Corvus',{enc:'De cerca, como estaba enchufada.'}],
       ['atest','Foto del tester midiendo en la ficha de entrada a la caja',{enc:'Que se lea el número del tester y se vean las puntas en la ficha.'}]],
-    medida:{campo:'tension', label:'Tensión en la ficha de entrada a la caja Corvus', unidad:'V', min:11.5, max:14},
+    medida:{campo:'tension', campoFin:'tensionFin', label:'Tensión en la ficha de entrada a la caja Corvus', labelFin:'Tensión después del arreglo, en la misma ficha', unidad:'V', min:11.5, max:14},
+    quedoFoto:['alimq', 'Foto del tester midiendo después del arreglo', {enc:'Que se lea el número del tester y se vean las puntas en la ficha.'}],
     na:{txt:'No se puede probar: no está el tractor', hint:'La alimentación del tractor queda sin verificar: que el resto funcione con otra fuente no garantiza que funcione al conectarlo al tractor. Avisale al cliente que es por no tenerlo disponible; queda escrito arriba de su firma. Alimentá el equipo con otra fuente de 12 V en buen estado y seguí con el resto de las pruebas.',
       foto:['afuente','Foto de la fuente con la que alimentaste el equipo',{enc:'Que se vea la fuente y la conexión a la ficha de entrada de la caja.'}]},
     pregs:[{campo:'polaridad', dato:'responder si la polaridad estaba bien', pregunta:'¿Positivo y negativo estaban bien en la bornera?', ops:[['SI','Sí'],['NO','No, invertidos']], malo:'NO'}], quedo:true},
   {k:'carga', t:'Carga de la tablet', crit:'Enchufá el cargador del equipo en la ficha hembra y su cable en la tablet: tiene que mostrar que carga. Si no carga, probá con otro cargador o cable; lo que cambies, marcalo en Repuestos. No midas la ficha hembra con el tester: se puede hacer un corto.',
     fotos:[['carga','Foto de la tablet cargando',{enc:'Con el cargador enchufado: que se vea el ícono o el aviso de carga.'}]]},
-  {k:'conec', t:'Caja Corvus: luces, pines de celdas y cable azul', crit:'Con la caja encendida: el pulsador de encendido, debajo de la caja, tiene que estar hundido y con la luz verde encendida. Después abrí la caja, mirá las luces, revisá los pines de la entrada de celdas y probá el cable azul con la tablet al lado.',
+  {k:'conec', sinNA:true, t:'Caja Corvus: luces, pines de celdas y cable azul', crit:'Con la caja encendida: el pulsador de encendido, debajo de la caja, tiene que estar hundido y con la luz verde encendida. Después abrí la caja, mirá las luces, revisá los pines de la entrada de celdas y probá el cable azul con la tablet al lado.',
     fotos:[['cjcerr','Foto de la caja cerrada, como la encontraste',{ini:true, enc:'Antes de abrirla: la tapa, los 4 tornillos y los cables que entran.'}],
       ['cjbtn','Foto del pulsador de encendido',{ej:'ejemplos/pulsador.jpg', enc:'Debajo de la caja: el pulsador hundido y con la luz verde encendida.'}],
       ['cjint','Foto del interior al abrir',{ej:'ejemplos/caja-interior.jpg', enc:'Toda la placa y los cables. Se busca humedad, tierra, cables sueltos o soldaduras sin silicona.'}],
@@ -40,10 +41,11 @@ const ITEMS = [
     antes:{campo:'conecMovia', pregunta:'¿Los kg se movían al mover el cable azul?', video:'vconeca', txt:'Video ANTES de arreglar: los kg se mueven al mover el cable', txtDespues:'Video DESPUÉS de arreglar: los kg ya no se mueven'}, quedo:false,
     fotosFin:[['cjtapa','Foto de la caja cerrada y sellada',{enc:'Tapa con los 4 tornillos ajustados, junta en su lugar y fichas y prensacables ajustados.'}]],
     pregsFin:[{campo:'cjsell', dato:'confirmar que la caja quedó sellada', pregunta:'¿La caja quedó cerrada y sellada, sin lugar por donde entre agua?', ops:[['SI','Sí']]}]},
-  {k:'deriv', t:'Caja derivadora de celdas', crit:'Aislada del agua, sin conectores flojos adentro. Con golpes secos, el peso no cambia. Si el sello o la junta están dañados, se sella. Al cerrarla tiene que quedar estanca: no debe entrar agua.',
+  {k:'deriv', sinNA:true, t:'Caja derivadora de celdas', crit:'Aislada del agua, sin conectores flojos adentro. Con golpes secos, el peso no cambia. Si el sello o la junta están dañados, se sella. Al cerrarla tiene que quedar estanca: no debe entrar agua.',
     fotos:[['deriv0','Foto de la caja derivadora cerrada, como la encontraste',{ini:true, enc:'Antes de abrirla: tapa, prensacables y sellado.'}],['deriv1','Foto del interior de la caja destapada',{enc:'Toda la caja abierta: conectores, cables y si hay agua, humedad o tierra.'}],['deriv2','Foto de la caja cerrada y sellada',{enc:'Tapa, prensacables y sellado: que no pueda entrar agua.'}]], sellado:true},
-  {k:'bal', t:'Balanza estable y cero', crit:'Etiqueta Estable encendida, sin alerta CELDA DESCONECTADA, cero correcto. El peso reacciona a una carga y vuelve a Estable.', fotos:[['cab','Foto de la pantalla de la tablet con el peso (parte de arriba)']]},
-  {k:'fant', t:'Sin peso fantasma del tubo', crit:'Antes, en la tablet elegí el establecimiento, el lote no identificado y el destino MANTENIMIENTO. Con la tolva parada, abrí el tubo como si fuera una descarga y cerralo: el neto casi no cambia. Aceptable: menos de 40 kg. Ideal: 0 a 20 kg.', fotos:[], video:'vfant', kg:true},
+  {k:'bal', sinNA:true, t:'Balanza estable y cero', crit:'Etiqueta Estable encendida, sin alerta CELDA DESCONECTADA, cero correcto. El peso reacciona a una carga y vuelve a Estable.', fotos:[['cab','Foto de la pantalla de la tablet con el peso (parte de arriba)']]},
+  {k:'fant', t:'Neto de descarga en vacío', crit:'Antes, en la tablet elegí el establecimiento, el lote no identificado y el destino MANTENIMIENTO. Con la tolva parada y vacía, abrí el tubo como si fuera una descarga y cerralo: el neto tiene que quedar en 0 kg (ideal: 0 a 20 kg; aceptable: menos de 40 kg).', fotos:[], video:'vfant', videoTxt:'Video: abrí y cerrá el tubo con la tablet a la vista', kg:true, quedo:false,
+    videoFin:{video:'vfantq', txtAntes:'Video ANTES de arreglar: abrí y cerrá el tubo; se ve cuánto cambia el neto', txt:'Video DESPUÉS de arreglar: abrí y cerrá el tubo; el neto casi no cambia'}},
   {k:'sens', t:'Sensor inductivo', crit:'Primero, sin tocar nada: abrí el tubo y filmá la tablet para ver si aparece la etiqueta Automática. Después revisá la colocación: firme, sin juego y a 0,3 a 0,5 cm de la chapa testigo. Si la luz roja no enciende, sacalo del soporte y acercale un metal al cabezal. Si sigue sin encender, cambialo por un repuesto y probalo.',
     fotos:[['vsens0','Video: abrí el tubo como lo encontraste y filmá si aparece Automática en la tablet',{ini:true, video:true}],
       ['senscol','Foto de la colocación del sensor',{enc:'De costado: que se vea el soporte y la distancia entre el cabezal y la chapa testigo.'}],
@@ -51,29 +53,50 @@ const ITEMS = [
     pregs:[{campo:'sensAuto', dato:'responder si apareció Automática al abrir el tubo', pregunta:'Al abrir el tubo, ¿apareció Automática?', ops:[['SI','Sí'],['NO','No']], malo:'NO'},
       {campo:'sensFirme', dato:'responder si el sensor está firme', pregunta:'¿El sensor está firme en el soporte, sin juego?', ops:[['SI','Sí'],['NO','No, tenía juego']], malo:'NO'},
       {campo:'sensLuz', dato:'responder si enciende la luz roja', pregunta:'¿Enciende la luz roja con la chapa testigo enfrente?', ops:[['SI','Sí'],['NO','No: fuera del soporte con metal tampoco']], malo:'NO'}],
-    medida:{campo:'sensDist', label:'Distancia entre el cabezal y la chapa testigo', unidad:'cm', min:0.3, max:0.5}, quedo:true},
+    medida:{campo:'sensDist', campoFin:'sensDistFin', label:'Distancia entre el cabezal y la chapa testigo', labelFin:'Distancia después del arreglo', unidad:'cm', min:0.3, max:0.5}, quedo:true,
+    quedoFoto:['sensq', 'Foto de la colocación después del arreglo', {enc:'De costado: el soporte y la distancia entre el cabezal y la chapa testigo.'}]},
   {k:'desc', t:'Descarga automática de prueba', crit:'Al mover el tubo o el volquete, aparece la etiqueta Automática y la descarga cierra sola. Destino MANTENIMIENTO.', fotos:[['disp','Foto del DISPLAY con la etiqueta Automática']], prueba:true, quedo:false},
+  {k:'cam', opcional:true, sinNA:true, quedo:false, t:'Cámara (opcional)', crit:'Opcional. Con la tolva parada y el tubo abierto, la salida del tubo se ve bien en la pestaña CAMARA. Si el equipo no tiene cámara, marcá No tiene cámara. Si no la revisaste, dejalo sin marcar.',
+    fotos:[['cam','Foto de la pestaña CAMARA con el tubo abierto',{enc:'Que se vea la salida del tubo en la pantalla.'}]], ops:[['OK','Funciona bien'],['FALLA','Con falla'],['NO_TIENE','No tiene cámara']]},
   {k:'fin', sinRes:true, t:'Cómo quedó', crit:'Al terminar, con todo cerrado y enchufado.', fotos:[['fintolva','Foto de la tolva completa al terminar',{enc:'El mismo encuadre que la foto de llegada.'}]]},
 ];
 const itemsDe = tipo => ITEMS.filter(it => !it.tipo || it.tipo === tipo);
+// Versión del formulario: los borradores sin v (v1) no exigen las reglas que se agregaron después.
+const v2 = f => (f.v || 1) >= 2;
+// Foto de la pantalla INFO: acredita el BTH, el peso y si está conectada la celda. Va en la sección Equipo.
+const FOTO_INFO = ['info', 'Foto de la pantalla CONFIGURACION → INFO', {enc:'Prendé la caja y la tablet, abrí la app de Corvus y entrá a CONFIGURACION → INFO. Que se vea el Cód. Balanza (BTH) y la barra de arriba (peso, conexión de celdas y alertas).'}];
 // Fotos que pide un punto según el tipo de trabajo y sus respuestas, en el orden en que se sacan.
 const fotoInicial = (it, tipo) => tipo === 'PREVENTIVO' ? it.fotos.find(x => x[2] && x[2].ini) : null;
+const fotoQuedo = it => it.quedoFoto || [it.k + 'q', 'Foto de cómo quedó después del arreglo, andando'];
 function fotosDe(it, f){
+  if(it.opcional && !['OK','FALLA'].includes(f.r[it.k])) return [];
   if(f.r[it.k] === 'NA') return it.na && it.na.foto ? [it.na.foto] : [];
   const base = it.fotos.filter(x => !(x[2] && x[2].ini) || f.tipo === 'PREVENTIVO'), out = base.slice();
   (it.pregs || []).forEach(q => { if(q.foto && f[q.campo] === q.malo) out.push(q.foto); });
   (it.fotosFin || []).forEach(x => out.push(x));
-  if(!it.sinRes && it.quedo !== false && f.r[it.k] === 'FALLA') out.push([it.k + 'q', 'Foto de cómo quedó después del arreglo, andando']);
+  if(!it.sinRes && it.quedo !== false && f.r[it.k] === 'FALLA') out.push(fotoQuedo(it));
   return out;
 }
-const rotuloFoto = k => { for(const it of ITEMS){ const x = [...it.fotos, ...(it.fotosFin || []), ...(it.pregs || []).filter(q => q.foto).map(q => q.foto)].find(y => y[0] === k);
-  if(x) return x[1]; if(k === it.k + 'q') return 'Cómo quedó: ' + it.t; if(k === it.video) return 'Video: ' + it.t; if(it.antes && k === it.antes.video) return 'Video antes: ' + it.t; } return k === 'firma' ? 'Firma' : k; };
+const rotuloFoto = k => { if(k === 'info') return FOTO_INFO[1];
+  for(const it of ITEMS){ const x = [...it.fotos, ...(it.fotosFin || []), ...(it.quedoFoto ? [it.quedoFoto] : []), ...(it.na && it.na.foto ? [it.na.foto] : []), ...(it.pregs || []).filter(q => q.foto).map(q => q.foto)].find(y => y[0] === k);
+  if(x) return x[1]; if(k === it.k + 'q') return 'Cómo quedó: ' + it.t; if(k === it.video) return 'Video: ' + it.t; if(it.antes && k === it.antes.video) return 'Video antes: ' + it.t;
+  if(it.videoFin && k === it.videoFin.video) return 'Video después del arreglo: ' + it.t; } return k === 'firma' ? 'Firma' : k; };
+// Puntos que quedaron sin verificar (NA): van arriba de la firma y en el informe del cliente.
+const salvedades = f => itemsDe(f.tipo).map((it, i) => ({it, n: i + 1})).filter(({it}) => !it.sinRes && f.r[it.k] === 'NA')
+  .map(({it, n}) => ({k: it.k, n, t: it.t, motivo: it.na ? '' : (f['nv_' + it.k] || '').trim()}));
+// Si cambia lo que quedó sin verificar después de firmar, la firma deja de valer.
+const firmaClave = f => JSON.stringify(salvedades(f).map(x => [x.k, x.motivo]));
+const firmaDesactualizada = f => !!f && v2(f) && !!f.firma && f.firmaNA !== firmaClave(f);
+const AVISO_REFIRMA = 'Cambió lo que quedó sin verificar: que el cliente firme de nuevo.';
+const TXT_TRACTOR = 'El cliente no tuvo el tractor disponible: la alimentación del equipo desde el tractor quedó sin verificar. Que el resto haya funcionado con otra fuente no garantiza que funcione al conectarlo al tractor.';
+const nvboxHTML = xs => `<div class="nvbox"><div class="nvt">Quedó sin verificar</div><ul>${xs.map(x => `<li><b>${x.n}. ${esc(x.t)}:</b> ${x.k === 'alim' ? TXT_TRACTOR : esc(x.motivo || 'sin motivo cargado')}</li>`).join('')}</ul>
+  <p>Con su firma, el cliente toma conocimiento de que estos puntos no se verificaron.</p></div>`;
 const REPUESTOS = ['Cargador','Sensor','Cable de alimentación','Cable de celdas','Cable de cámara','Caja Corvus','Placa electrónica','Módulo Bluetooth','Tablet'];
 
 const S = {
   sesion: leerJSON('sesion'), pant: 'lista', form: null, err: [], loginErr: '', cargando: false,
   red: navigator.onLine, mios: leerJSON('mios') || [], casos: leerJSON('casos') || [], pendientes: 0, pendKb: 0, colaError: '',
-  sop: {lista: [], sel: null, error: '', cargando: false, vistos: {}},
+  sop: {lista: [], sel: null, error: '', cargando: false, vistos: {}, imprimiendo: false},
 };
 
 /* ---------- Utilidades ---------- */
@@ -209,6 +232,7 @@ function bthEstadoHTML(f){
 }
 function pintarBthEstado(){
   const el = $('#bthEstado'); if(!el || !S.form) return;
+  const cam = $('#camPadron'); if(cam) cam.innerHTML = camPadronHTML(S.form);
   el.innerHTML = bthEstadoHTML(S.form);
   el.querySelectorAll('[data-act]').forEach(b => b.onclick = ev => { ev.preventDefault(); accion(b.dataset.act); });
 }
@@ -278,14 +302,14 @@ function listaHTML(){
     const pct = m.esperados ? Math.round(100 * Math.min(env, m.esperados) / m.esperados) : 0;
     h += `<div class="row"><div class="avatar">${esc(m.bth)}</div><div class="txt"><div class="t1">B-T-H-${esc(m.bth)}</div>
       <div class="t2">${m.tipo ? TIPOS[m.tipo] + ' · ' : ''}${fechaCorta(m.inicio)} · ${Math.min(env, m.esperados)} de ${m.esperados} archivos enviados</div><div class="bar"><i style="width:${pct}%"></i></div>
-      ${tag(m.estado)}${m.bthValido === 'NO' ? ' <span class="tag bad">BTH no encontrado</span>' : ''}${m.motivo ? `<div class="t2" style="color:var(--bad)">${esc(m.motivo)}</div>` : ''}</div></div>`;
+      ${tag(m.estado)}${m.bthValido === 'NO' ? ' <span class="tag bad">BTH no encontrado</span>' : ''}${m.tieneInforme ? ` <button class="textbtn" style="padding:2px 6px" data-pdf="${esc(m.id)}">Guardar PDF</button>` : ''}${m.motivo ? `<div class="t2" style="color:var(--bad)">${esc(m.motivo)}</div>` : ''}</div></div>`;
   });
   return h + `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px"><button class="btn-main" style="margin:0;width:100%" data-act="nuevoPrev">+ Preventivo</button><button class="btn-main" style="margin:0;width:100%;background:var(--brand)" data-act="nuevoInst">+ Instalación nueva</button></div><button class="textbtn" data-act="salir">Cerrar sesión</button>`;
 }
 
 /* ---------- Técnico: formulario ---------- */
 function nuevoForm(tipo){
-  S.form = {id: nuevoId(), tipo, r:{}, cap:{}, repuestos:[], inicio: ahora(), gps: '', enviadas:{}};
+  S.form = {v: 2, id: nuevoId(), tipo, r:{}, cap:{}, repuestos:[], inicio: ahora(), gps: '', enviadas:{}};
   S.casos.push({id:S.form.id, tipo, bth:'', inicio:S.form.inicio, estado:'SIN GUARDAR', faltan:0});
   guardarJSON('casos', S.casos);
   S.err = []; S.pant = 'form'; tomarGps(); guardarBorrador();
@@ -342,93 +366,140 @@ function pregsHTML(f, it, pregs){
 const medidaNum = v => { if(v === undefined || v === null || String(v).trim() === '') return null; const n = Number(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
 const fmtNum = n => String(n).replace('.', ',');
 const notaMedida = (m, v) => v === null ? `Correcto: entre ${fmtNum(m.min)} y ${fmtNum(m.max)} ${m.unidad}.` : v < m.min || v > m.max ? `Fuera de rango (${fmtNum(m.min)} a ${fmtNum(m.max)} ${m.unidad}): lo encontraste con falla.` : 'Dentro de rango.';
+const notaMedidaFin = (m, v) => v === null ? `Tiene que quedar entre ${fmtNum(m.min)} y ${fmtNum(m.max)} ${m.unidad}.` : v < m.min || v > m.max ? `Sigue fuera de rango (${fmtNum(m.min)} a ${fmtNum(m.max)} ${m.unidad}): no se puede cerrar hasta que quede dentro.` : 'Dentro de rango: arreglado.';
+const fueraDe = (m, v) => v !== null && (v < m.min || v > m.max);
+// Kg del peso fantasma: null si no se cargó o no es número.
+const kgNum = v => { if(v === undefined || v === null || v === '') return null; const n = Number(v); return isNaN(n) ? null : n; };
+const notaKgTxt = (kg, fin) => kg === null ? (fin ? 'Tiene que quedar en 0 kg (ideal: 0 a 20 kg; aceptable: menos de 40 kg).' : 'Tiene que ser 0 kg (ideal: 0 a 20 kg; aceptable: menos de 40 kg).')
+  : kg < 20 ? 'Ideal.' : kg < 40 ? 'Aceptable.' : fin ? 'Sigue fuera de tolerancia: no se puede cerrar.' : 'Fuera de tolerancia: lo encontraste con falla.';
 function verEjemplo(src, titulo){
   const ov = document.createElement('div'); ov.className = 'ejov';
   ov.innerHTML = `<div class="ejcaja"><div class="ejt">Ejemplo: ${esc(titulo)}</div><img src="${esc(src)}" alt="Ejemplo"><button class="btn">Cerrar</button></div>`;
   ov.onclick = () => ov.remove(); document.body.appendChild(ov);
 }
+// Preventivo: la foto de la tolva al llegar (punto 1) destraba el resto de los puntos antes de tocar cables o abrir la caja.
+const llegadaPendiente = f => f.tipo === 'PREVENTIVO' && !f.cap.lltolva;
 function formHTML(){
-  const f = S.form;
+  const f = S.form, items = itemsDe(f.tipo);
   let h = `<div class="meta">Inicio ${fechaCorta(f.inicio)} · GPS <span id="metaGps">${esc(f.gps || 'buscando…')}</span><br>Hora y GPS los toma el celular.</div>`;
   if(!f.tipo) h += `<div class="sec"><h4>Tipo de trabajo <span class="req">*</span></h4><div class="pills" data-tipo="1">${Object.entries(TIPOS).map(([k, v]) => `<button data-v="${k}" aria-pressed="${f.tipo === k}" style="${f.tipo === k ? 'background:var(--accent);border-color:var(--accent);color:#fff' : ''}">${v}</button>`).join('')}</div></div>`;
-  h += `<div class="sec"><h4>Equipo</h4><div class="field"><label for="bth">Número de BTH: tablet → CONFIGURACION → INFO, Cód. Balanza <span class="req">*</span></label>
-    <div class="bthrow"><span>B-T-H-</span><input type="tel" id="bth" inputmode="numeric" maxlength="4" data-f="bth" value="${esc(f.bth || '')}"></div></div>
-    <div id="bthEstado">${bthEstadoHTML(f)}</div>`;
+  h += `<div class="sec"><h4>Equipo</h4><div class="field"><label for="bth">Número de BTH: prendé la caja y la tablet, abrí la app de Corvus → CONFIGURACION → INFO, Cód. Balanza <span class="req">*</span></label>
+    <div class="bthrow"><span>B-T-H-</span><input type="tel" id="bth" inputmode="numeric" maxlength="4" data-f="bth" value="${esc(f.bth || '')}"></div></div>`;
+  h += `<div id="bthEstado">${bthEstadoHTML(f)}</div>`;
+  if(f.tipo) h += fotoHTML(f, {k:'equipo'}, FOTO_INFO);
   h += '</div>';
   if(!bthListo(f) || !f.tipo) return h + `<p class="hint" style="padding:0 14px">${!f.tipo ? 'Elegí el tipo de trabajo. ' : ''}${!bthListo(f) ? 'Cargá el número de BTH (3 o 4 dígitos).' : ''} Después aparece el checklist.</p>`;
 
-  const llegadaPend = f.tipo === 'PREVENTIVO' && ['lltolva', 'lltab'].some(k => !f.cap[k]);
-  itemsDe(f.tipo).forEach((it, n) => {
-    const r = f.r[it.k];
-    h += `<div class="sec" data-sec="${it.k}"><h4>${n + 1}. ${it.t}</h4><p class="crit">${it.crit}</p>`;
-    if(llegadaPend && it.k !== 'lleg'){ h += '<p class="hint warn">Primero sacá las fotos del punto 1, antes de tocar nada.</p></div>'; return; }
-    if(!it.sinRes) h += `<div class="estlbl">¿Cómo lo encontraste?</div><div class="pills" data-item="${it.k}">${['OK','FALLA','NA'].map(v => `<button data-v="${v}" aria-pressed="${r === v}">${v === 'NA' ? (it.na ? it.na.txt : 'No lo pude verificar') : v === 'FALLA' ? 'Lo encontré con falla' : 'Lo encontré bien'}</button>`).join('')}</div>${r === 'FALLA' ? '<p class="hint warn">Lo tenés que dejar andando: arreglalo, sacá la foto de cómo quedó y contá en Observaciones qué hiciste.</p>' : ''}`;
-    if(r === 'NA'){
-      if(it.na) h += `<p class="hint warn">${it.na.hint}</p>` + (it.na.foto ? fotoHTML(f, it, it.na.foto) : '');
-      else h += `<div class="field"><label>Por qué no lo pudiste verificar <span class="req">*</span></label><textarea data-f="nv_${it.k}">${esc(f['nv_' + it.k] || '')}</textarea><div class="hint">Queda sin verificar: Soporte lo ve con este motivo.</div></div>`;
-      h += '</div>'; return; }
-    const ini = fotoInicial(it, f.tipo);
-    if(ini && !f.cap[ini[0]]){ const sig = fotosDe(it, f).filter(x => x[0] !== ini[0]).map(x => x[1].replace(/^Foto (de |del )?/i, m => m.toLowerCase()));
-      h += fotoHTML(f, it, ini) + `<p class="hint warn">Primero la foto de cómo lo encontraste, antes de tocar nada. Después aparecen: ${esc(unirY(sig))}.</p></div>`; return; }
-    if(it.sellado) h += `<div class="field"><label>¿Se selló la caja?</label><select data-f="sellado"><option value="">—</option>${['Sí','No hizo falta'].map(o => `<option ${f.sellado === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
-    if(it.kg){
-      const kg = f.kgFantasma === undefined || f.kgFantasma === '' ? null : Number(f.kgFantasma);
-      const nota = kg === null || isNaN(kg) ? 'Ideal: 0 a 20 kg. Aceptable: menos de 40 kg.' : kg < 20 ? 'Ideal.' : kg < 40 ? 'Aceptable.' : 'Fuera de tolerancia: lo encontraste con falla.';
-      h += `<div class="field"><label>Kg que sumó el neto al abrir y cerrar el tubo <span class="req">*</span></label><input type="number" min="0" inputmode="numeric" data-f="kgFantasma" value="${esc(f.kgFantasma ?? '')}"><div class="hint ${kg !== null && kg >= 40 ? 'warn' : ''}" id="kgNota">${nota}</div></div>`;
-    }
-    const fotos = fotosDe(it, f), fin = new Set((it.fotosFin || []).map(x => x[0]).concat([it.k + 'q']));
-    fotos.filter(x => !fin.has(x[0]) && !(it.pregs || []).some(q => q.foto && q.foto[0] === x[0])).forEach(x => { h += fotoHTML(f, it, x); });
-    if(it.medida){
-      const m = it.medida, v = medidaNum(f[m.campo]), fuera = v !== null && (v < m.min || v > m.max);
-      h += `<div class="field"><label>${m.label} (${m.unidad}) <span class="req">*</span></label><input type="text" inputmode="decimal" data-f="${m.campo}" value="${esc(f[m.campo] ?? '')}">
-        <div class="hint ${fuera ? 'warn' : ''}" id="nota-${m.campo}">${notaMedida(m, v)}</div></div>`;
-    }
-    h += pregsHTML(f, it, it.pregs);
-    if(it.antes){
-      const a = it.antes, movia = f[a.campo];
-      h += `<div class="field"><label>${a.pregunta} <span class="req">*</span></label><div class="pills" data-campo="${a.campo}">${['SI','NO'].map(v => `<button data-v="${v}" aria-pressed="${movia === v}" style="${movia === v ? 'background:var(--accent);border-color:var(--accent);color:#fff' : ''}">${v === 'SI' ? 'Sí' : 'No'}</button>`).join('')}</div>
-        ${movia === 'SI' ? '<p class="hint warn">Subí dos videos: uno con el problema y otro con el arreglo.</p>' : ''}</div>`;
-      if(movia === 'SI') h += videoHTML(f, it, a.video, a.txt);
-    }
-    if(it.video){
-      const c = f.cap[it.video];
-      h += `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${it.video}" data-item="${it.k}"><span class="thumb">video</span>
-        <span><span>${it.antes && f[it.antes.campo] === 'SI' ? it.antes.txtDespues : (it.videoTxt || 'Video de hasta 15 s')} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Graba en baja resolución, sin audio'}</span></span></button>
-        ${it.instructivo ? `<a class="wa" target="_blank" rel="noopener" href="${esc(it.instructivo)}">Ver el video de cómo se hace</a>` : ''}
-        ${CFG.WHATSAPP_SOPORTE ? `<a class="wa" target="_blank" rel="noopener" href="https://wa.me/${esc(CFG.WHATSAPP_SOPORTE)}?text=${encodeURIComponent('Video preventivo ' + f.id + ' B-T-H-' + (f.bth || ''))}">Si el video no sube, mandalo por WhatsApp a Soporte</a>` : ''}</div>`;
-    }
-    fotos.filter(x => fin.has(x[0])).forEach(x => { h += fotoHTML(f, it, x); });
-    h += pregsHTML(f, it, it.pregsFin);
-    extrasDe(it.k).forEach(k => {
-      const c = f.cap[k];
-      h += `<div class="field" style="display:flex;gap:8px;align-items:center"><button class="cap done" style="flex:1" data-foto="${k}" data-item="${it.k}"><img src="data:${c.mime};base64,${c.b64}" alt="">
-        <span><span>Foto adicional</span><br><span class="ps">${fechaCorta(c.hora)} · ${c.kb} KB · tocar para repetir</span></span></button>
-        ${f.enviadas && f.enviadas[k] ? '' : `<button class="textbtn" data-quitar="${k}">Quitar</button>`}</div>`;
-    });
-    h += `<button class="textbtn" style="padding:4px 0" data-extra="${it.k}">+ Agregar otra foto</button>`;
-    h += '</div>';
-  });
+  items.forEach((it, i) => { h += itemHTML(f, it, i + 1); });
   h += `<div class="sec"><h4>Repuestos Corvus utilizados</h4><p class="crit">Marcá solo los repuestos de Corvus que se cambiaron. Si no se cambió nada, dejalo vacío.${f.r.carga === 'FALLA' ? ' <span class="req">La carga tenía falla: marcá lo que se cambió.</span>' : ''}</p>
     <div class="checks">${REPUESTOS.map(x => `<label><input type="checkbox" data-rep="${esc(x)}" ${f.repuestos.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('')}</div></div>`;
   const hayFalla = Object.values(f.r).includes('FALLA');
   h += `<div class="sec"><h4>Observaciones</h4><div class="field"><label>Qué falló y qué se hizo ${hayFalla ? '<span class="req">*</span>' : ''}</label><textarea data-f="obs">${esc(f.obs || '')}</textarea></div></div>`;
-  h += `<div class="sec"><h4>Conformidad del cliente</h4>${f.r.alim === 'NA' ? '<p class="hint warn" style="font-weight:600">El cliente no tuvo el tractor disponible: la alimentación del equipo desde el tractor quedó sin verificar. Que el resto haya funcionado con otra fuente no garantiza que funcione al conectarlo al tractor.</p>' : ''}<div class="field"><label>Nombre y apellido de quien recibe <span class="req">*</span></label><input type="text" data-f="recibe" value="${esc(f.recibe || '')}"></div>
-    <div class="field"><label>Firma <span class="req">*</span></label><canvas class="sig" id="sig"></canvas><div class="sigrow"><span class="hint" id="sigHint">${f.firma ? 'Firma cargada' : 'Firmar con el dedo'}</span><button class="textbtn" data-act="borrarfirma">Borrar</button></div></div></div>`;
+  const sv = salvedades(f), aviso = !f.firma && f.firmaAviso;
+  h += `<div class="sec"><h4>Conformidad del cliente</h4><div id="nvboxWrap">${sv.length ? nvboxHTML(sv) : ''}</div><div class="field"><label>Nombre y apellido de quien recibe <span class="req">*</span></label><input type="text" data-f="recibe" value="${esc(f.recibe || '')}"></div>
+    <div class="field"><label>Firma <span class="req">*</span></label><canvas class="sig" id="sig"></canvas><div class="sigrow"><span class="hint${aviso ? ' warn' : ''}" id="sigHint">${f.firma ? 'Firma cargada' : aviso ? AVISO_REFIRMA : 'Firmar con el dedo'}</span><button class="textbtn" data-act="borrarfirma">Borrar</button></div></div></div>`;
   if(S.err.length) h += `<div class="errors">${S.err.map(esc).join('<br>')}</div>`;
   return h + `<div id="zonaGuardar">${botonHTML()}</div>`;
 }
+// Pista del padrón sobre la cámara. Un equipo nuevo todavía no figura, así que no hay dato que mostrar.
+function camPadronHTML(f){
+  const p = f.bthInfo && typeof f.bthInfo === 'object' && !f.bthInfo.nuevo ? f.bthInfo : null;
+  if(!p) return '';
+  return `<p class="hint">Según el padrón, este equipo ${p.cam ? 'tiene' : 'no tiene'} cámara.</p>` +
+    (f.r.cam === 'NO_TIENE' && p.cam === true ? '<p class="hint warn">El padrón dice que este equipo tiene cámara. Si no la encontraste, contalo en Observaciones.</p>' : '');
+}
+// Un punto del checklist: resultado, fotos, mediciones, preguntas y videos en el orden en que se hacen.
+function itemHTML(f, it, n){
+  const r = f.r[it.k];
+  let h = `<div class="sec" data-sec="${it.k}"><h4>${n}. ${it.t}</h4><p class="crit">${it.crit}</p>`;
+  if(llegadaPendiente(f) && it.k !== 'lleg') return h + '<p class="hint warn">Primero sacá las fotos del punto 1, antes de tocar nada.</p></div>';
+  if(!it.sinRes){
+    const ops = it.ops || [['OK','Lo encontré bien'],['FALLA','Lo encontré con falla'], ...(!it.sinNA || r === 'NA' ? [['NA', it.na ? it.na.txt : 'No lo pude verificar']] : [])];
+    h += `<div class="estlbl">${it.opcional ? '¿Cómo la encontraste? (opcional)' : '¿Cómo lo encontraste?'}</div><div class="pills" data-item="${it.k}">${ops.map(([v, l]) => `<button data-v="${v}" aria-pressed="${r === v}">${l}</button>`).join('')}</div>`;
+    if(r === 'FALLA' && !it.opcional) h += '<p class="hint warn">Lo tenés que dejar andando: arreglalo, sacá la foto de cómo quedó y contá en Observaciones qué hiciste.</p>';
+  }
+  if(it.k === 'cam'){
+    h += `<div id="camPadron">${camPadronHTML(f)}</div>`;
+    if(r === 'FALLA') h += '<p class="hint warn">Contá en Observaciones qué falla tiene la cámara.</p>';
+  }
+  if(it.opcional && !['OK','FALLA'].includes(r)) return h + '</div>';
+  if(r === 'NA'){
+    if(it.sinNA && v2(f)) h += '<p class="hint warn">Este punto no admite No lo pude verificar: elegí si lo encontraste bien o con falla.</p>';
+    else if(it.na) h += `<p class="hint warn">${it.na.hint}</p>` + (it.na.foto ? fotoHTML(f, it, it.na.foto) : '');
+    else h += `<div class="field"><label>Por qué no lo pudiste verificar <span class="req">*</span></label><textarea data-f="nv_${it.k}">${esc(f['nv_' + it.k] || '')}</textarea><div class="hint">Queda sin verificar: Soporte lo ve con este motivo y el cliente lo ve arriba de su firma.</div></div>`;
+    return h + '</div>';
+  }
+  const ini = fotoInicial(it, f.tipo);
+  if(ini && !f.cap[ini[0]]){ const sig = fotosDe(it, f).filter(x => x[0] !== ini[0]).map(x => x[1].replace(/^Foto (de |del )?/i, m => m.toLowerCase()));
+    return h + fotoHTML(f, it, ini) + `<p class="hint warn">Primero la foto de cómo lo encontraste, antes de tocar nada. Después aparecen: ${esc(unirY(sig))}.</p></div>`; }
+  if(it.sellado) h += `<div class="field"><label>¿Se selló la caja?</label><select data-f="sellado"><option value="">—</option>${['Sí','No hizo falta'].map(o => `<option ${f.sellado === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
+  if(it.kg){
+    const kg = kgNum(f.kgFantasma);
+    h += `<div class="field"><label>Neto de descarga (kg) <span class="req">*</span></label><input type="number" min="0" inputmode="numeric" data-f="kgFantasma" value="${esc(f.kgFantasma ?? '')}"><div class="hint ${kg !== null && kg >= 40 ? 'warn' : ''}" id="kgNota">${notaKgTxt(kg, false)}</div></div>`;
+  }
+  const fotos = fotosDe(it, f), fin = new Set((it.fotosFin || []).map(x => x[0]).concat([fotoQuedo(it)[0]]));
+  fotos.filter(x => !fin.has(x[0]) && !(it.pregs || []).some(q => q.foto && q.foto[0] === x[0])).forEach(x => { h += fotoHTML(f, it, x); });
+  if(it.medida){
+    const m = it.medida, v = medidaNum(f[m.campo]);
+    h += `<div class="field"><label>${m.label} (${m.unidad}) <span class="req">*</span></label><input type="text" inputmode="decimal" data-f="${m.campo}" value="${esc(f[m.campo] ?? '')}">
+      <div class="hint ${fueraDe(m, v) ? 'warn' : ''}" id="nota-${m.campo}">${notaMedida(m, v)}</div></div>`;
+  }
+  h += pregsHTML(f, it, it.pregs);
+  if(it.antes){
+    const a = it.antes, movia = f[a.campo];
+    h += `<div class="field"><label>${a.pregunta} <span class="req">*</span></label><div class="pills" data-campo="${a.campo}">${['SI','NO'].map(v => `<button data-v="${v}" aria-pressed="${movia === v}" style="${movia === v ? 'background:var(--accent);border-color:var(--accent);color:#fff' : ''}">${v === 'SI' ? 'Sí' : 'No'}</button>`).join('')}</div>
+      ${movia === 'SI' ? '<p class="hint warn">Subí dos videos: uno con el problema y otro con el arreglo.</p>' : ''}</div>`;
+    if(movia === 'SI') h += videoHTML(f, it, a.video, a.txt);
+  }
+  if(it.video){
+    const c = f.cap[it.video];
+    const txt = it.antes && f[it.antes.campo] === 'SI' ? it.antes.txtDespues : it.videoFin && r === 'FALLA' ? it.videoFin.txtAntes : (it.videoTxt || 'Video de hasta 15 s');
+    h += `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${it.video}" data-item="${it.k}"><span class="thumb">video</span>
+      <span><span>${txt} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Graba en baja resolución, sin audio'}</span></span></button>
+      ${it.instructivo ? `<a class="wa" target="_blank" rel="noopener" href="${esc(it.instructivo)}">Ver el video de cómo se hace</a>` : ''}
+      ${CFG.WHATSAPP_SOPORTE ? `<a class="wa" target="_blank" rel="noopener" href="https://wa.me/${esc(CFG.WHATSAPP_SOPORTE)}?text=${encodeURIComponent('Video preventivo ' + f.id + ' B-T-H-' + (f.bth || ''))}">Si el video no sube, mandalo por WhatsApp a Soporte</a>` : ''}</div>`;
+  }
+  // Peso fantasma con falla: se arregla y se repite la prueba con los kg y el video de después.
+  if(it.videoFin && r === 'FALLA'){
+    h += '<p class="hint warn">Arreglalo y repetí la prueba.</p>';
+    if(it.kg){
+      const kf = kgNum(f.kgFantasmaFin);
+      h += `<div class="field"><label>Neto de descarga después del arreglo (kg) <span class="req">*</span></label><input type="number" min="0" inputmode="numeric" data-f="kgFantasmaFin" value="${esc(f.kgFantasmaFin ?? '')}"><div class="hint ${kf !== null && kf >= 40 ? 'warn' : ''}" id="kgNotaFin">${notaKgTxt(kf, true)}</div></div>`;
+    }
+    h += videoHTML(f, it, it.videoFin.video, it.videoFin.txt);
+  }
+  fotos.filter(x => fin.has(x[0])).forEach(x => { h += fotoHTML(f, it, x); });
+  if(it.medida && it.medida.campoFin && r === 'FALLA'){
+    const m = it.medida, v = medidaNum(f[m.campoFin]);
+    h += `<div class="field"><label>${m.labelFin} (${m.unidad}) <span class="req">*</span></label><input type="text" inputmode="decimal" data-f="${m.campoFin}" value="${esc(f[m.campoFin] ?? '')}">
+      <div class="hint ${fueraDe(m, v) ? 'warn' : ''}" id="nota-${m.campoFin}">${notaMedidaFin(m, v)}</div></div>`;
+  }
+  h += pregsHTML(f, it, it.pregsFin);
+  extrasDe(it.k).forEach(k => {
+    const c = f.cap[k];
+    h += `<div class="field" style="display:flex;gap:8px;align-items:center"><button class="cap done" style="flex:1" data-foto="${k}" data-item="${it.k}"><img src="data:${c.mime};base64,${c.b64}" alt="">
+      <span><span>Foto adicional</span><br><span class="ps">${fechaCorta(c.hora)} · ${c.kb} KB · tocar para repetir</span></span></button>
+      ${f.enviadas && f.enviadas[k] ? '' : `<button class="textbtn" data-quitar="${k}">Quitar</button>`}</div>`;
+  });
+  h += `<button class="textbtn" style="padding:4px 0" data-extra="${it.k}">+ Agregar otra foto</button>`;
+  return h + '</div>';
+}
 
 // Cada requisito lleva su sección (sec) y el dato que falta (dato), para resumir por punto y no por cantidad de datos.
-const SECCIONES = {tipo:'el tipo de trabajo', equipo:'el número de BTH', rep:'los repuestos', obs:'las observaciones', conf:'la conformidad del cliente'};
+const SECCIONES = {tipo:'el tipo de trabajo', equipo:'el equipo', rep:'los repuestos', obs:'las observaciones', conf:'la conformidad del cliente'};
 function requisitos(){
   const f = S.form, req = [];
   const add = (ok, sec, dato, txt) => req.push({ok: !!ok, sec, dato, txt});
   add(f.tipo, 'tipo', 'el tipo de trabajo', 'Falta elegir el tipo de trabajo.');
   add(bthListo(f), 'equipo', 'el número de BTH', 'Equipo: falta el número de BTH.');
   if(!bthListo(f) || !f.tipo) return req;
+  if(v2(f)) add(f.cap.info, 'equipo', 'la foto de la pantalla INFO', 'Equipo: falta la foto de la pantalla CONFIGURACION → INFO.');
   itemsDe(f.tipo).forEach((it, i) => {
     const n = i + 1, r = f.r[it.k], p = `Punto ${n} (${it.t})`, a = (ok, dato) => add(ok, n, dato, `${p}: falta ${dato}.`);
-    if(!it.sinRes) a(r, 'el resultado');
+    if(!it.sinRes && !it.opcional) a(r, 'el resultado');
+    // Un punto opcional sin revisar (o sin cámara) no pide nada más.
+    if(it.opcional && r !== 'OK' && r !== 'FALLA') return;
+    if(r === 'NA' && it.sinNA && v2(f)){ add(false, n, 'elegir si lo encontraste bien o con falla', `${p}: no admite No lo pude verificar; elegí si lo encontraste bien o con falla.`); return; }
     if(r === 'NA'){ fotosDe(it, f).forEach(([k, lbl]) => a(f.cap[k], 'la ' + lbl.charAt(0).toLowerCase() + lbl.slice(1))); if(!it.na) a((f['nv_' + it.k] || '').trim(), 'el motivo por el que no lo pudiste verificar'); return; }
     fotosDe(it, f).forEach(([k, lbl]) => a(f.cap[k], (/^foto/i.test(lbl) ? 'la ' : '') + lbl.charAt(0).toLowerCase() + lbl.slice(1)));
     [...(it.pregs || []), ...(it.pregsFin || [])].forEach(q => {
@@ -442,22 +513,33 @@ function requisitos(){
       const m = it.medida, v = medidaNum(f[m.campo]);
       a(v !== null, 'cargar la ' + m.label.charAt(0).toLowerCase() + m.label.slice(1));
       if(v !== null && r === 'OK' && (v < m.min || v > m.max)) add(false, n, `marcar Lo encontré con falla (fuera de ${fmtNum(m.min)} a ${fmtNum(m.max)} ${m.unidad} es falla)`, `${p}: la medición está fuera de rango, lo encontraste con falla.`);
+      if(m.campoFin && r === 'FALLA' && v2(f)){
+        const w = medidaNum(f[m.campoFin]);
+        a(w !== null, 'cargar la ' + m.labelFin.charAt(0).toLowerCase() + m.labelFin.slice(1));
+        if(fueraDe(m, w)) add(false, n, `dejar la medición dentro de ${fmtNum(m.min)} a ${fmtNum(m.max)} ${m.unidad}`, `${p}: después del arreglo sigue fuera de rango (${fmtNum(m.min)} a ${fmtNum(m.max)} ${m.unidad}).`);
+      }
     }
     if(it.antes){
       a(f[it.antes.campo], 'responder si los kg se movían');
       if(f[it.antes.campo] === 'SI') a(f.cap[it.antes.video], 'el video de antes de arreglar');
     }
-    if(it.video) a(f.cap[it.video], `el video${it.antes && f[it.antes.campo] === 'SI' ? ' de después de arreglar' : ''}`);
+    if(it.video) a(f.cap[it.video], `el video${it.antes && f[it.antes.campo] === 'SI' ? ' de después de arreglar' : it.videoFin && r === 'FALLA' ? ' de antes de arreglar' : ''}`);
+    if(it.videoFin && r === 'FALLA' && v2(f)) a(f.cap[it.videoFin.video], 'el video de después de arreglar');
     if(it.kg){
       const kg = Number(f.kgFantasma);
-      a(!(f.kgFantasma === undefined || f.kgFantasma === '' || isNaN(kg) || kg < 0), 'cargar los kg que sumó el neto');
+      a(!(f.kgFantasma === undefined || f.kgFantasma === '' || isNaN(kg) || kg < 0), 'cargar el neto de descarga (kg)');
       if(r === 'OK' && kg >= 40) add(false, n, 'marcar Lo encontré con falla (con 40 kg o más es falla)', `${p}: con 40 kg o más lo encontraste con falla.`);
+      if(r === 'FALLA' && v2(f)){
+        const kf = kgNum(f.kgFantasmaFin);
+        a(kf !== null && kf >= 0, 'cargar el neto de descarga después del arreglo (kg)');
+        if(kf !== null && kf >= 40) add(false, n, 'dejar el neto de descarga en menos de 40 kg', `${p}: después del arreglo sigue con 40 kg o más.`);
+      }
     }
   });
   if(Object.values(f.r).includes('FALLA')) add((f.obs || '').trim(), 'obs', 'describir la falla en Observaciones', 'Hay una falla: describila en Observaciones.');
   if(f.r.carga === 'FALLA') add(f.repuestos.length, 'rep', 'marcar en Repuestos lo que se cambió', 'Carga de la tablet: marcá en Repuestos lo que se cambió.');
   add((f.recibe || '').trim(), 'conf', 'el nombre de quien recibe', 'Conformidad: falta el nombre de quien recibe.');
-  add(f.firma, 'conf', 'la firma del cliente', 'Conformidad: falta la firma.');
+  add(f.firma && (!v2(f) || f.firmaNA === firmaClave(f)), 'conf', 'la firma del cliente', f.firma ? 'Conformidad: ' + AVISO_REFIRMA : 'Conformidad: falta la firma.');
   return req;
 }
 const faltantes = () => requisitos().filter(r => !r.ok).map(r => r.txt);
@@ -489,21 +571,33 @@ function progresoHTML(){
 function botonHTML(){
   if(!bthListo(S.form) || !S.form.tipo) return '';
   const n = faltantes().length, red = S.red ? 'y enviar' : 'en el celular';
-  if(!n) return `<button class="btn-main" data-act="guardar">Cerrar caso: guardar ${red}</button>`;
+  const pdf = '<button class="textbtn" style="display:block;margin:4px auto 14px" data-act="imprimirForm">Ver / Guardar informe en PDF</button>';
+  if(!n) return `<button class="btn-main" data-act="guardar">Cerrar caso: guardar ${red}</button>${pdf}`;
   return `<p class="hint warn" style="margin:14px 14px 0;font-weight:600">${esc(resumenFalta())}</p>
     <button class="btn-main" style="background:var(--warn)" data-act="guardar">Guardar incompleto</button>
     <p class="hint" style="margin:0 14px">Queda en Inconclusos y lo podés completar después. Se cierra cuando no falte nada.</p>
-    <button class="textbtn" style="display:block;margin:0 auto 16px" data-act="verfalta">Ver qué falta</button>`;
+    <button class="textbtn" style="display:block;margin:0 auto 4px" data-act="verfalta">Ver qué falta</button>${pdf}`;
 }
 function notaKg(){
-  const n = $('#kgNota'); if(!n) return;
-  const v = S.form.kgFantasma, kg = v === undefined || v === '' ? null : Number(v);
-  n.textContent = kg === null || isNaN(kg) ? 'Ideal: 0 a 20 kg. Aceptable: menos de 40 kg.' : kg < 20 ? 'Ideal.' : kg < 40 ? 'Aceptable.' : 'Fuera de tolerancia: lo encontraste con falla.';
-  n.className = 'hint' + (kg !== null && kg >= 40 ? ' warn' : '');
+  if(!S.form) return;
+  [['#kgNota', 'kgFantasma', false], ['#kgNotaFin', 'kgFantasmaFin', true]].forEach(([sel, campo, fin]) => {
+    const n = $(sel); if(!n) return;
+    const kg = kgNum(S.form[campo]);
+    n.textContent = notaKgTxt(kg, fin); n.className = 'hint' + (kg !== null && kg >= 40 ? ' warn' : '');
+  });
 }
 function refrescarProgreso(){
   notaKg();
-  ITEMS.filter(it => it.medida).forEach(it => { const m = it.medida, n = $('#nota-' + m.campo); if(!n || !S.form) return; const v = medidaNum(S.form[m.campo]); n.textContent = notaMedida(m, v); n.className = 'hint' + (v !== null && (v < m.min || v > m.max) ? ' warn' : ''); });
+  ITEMS.filter(it => it.medida).forEach(it => {
+    const m = it.medida; if(!S.form) return;
+    [[m.campo, notaMedida], ...(m.campoFin ? [[m.campoFin, notaMedidaFin]] : [])].forEach(([campo, nota]) => {
+      const n = $('#nota-' + campo); if(!n) return;
+      const v = medidaNum(S.form[campo]); n.textContent = nota(m, v); n.className = 'hint' + (fueraDe(m, v) ? ' warn' : '');
+    });
+  });
+  // Un motivo de "no lo pude verificar" editado después de firmar invalida la firma y actualiza el cuadro sobre ella.
+  const nv = $('#nvboxWrap'); if(nv && S.form){ const sv = salvedades(S.form); nv.innerHTML = sv.length ? nvboxHTML(sv) : ''; }
+  if(firmaDesactualizada(S.form)) iniciarFirma();
   const p = $('#prog'); if(p) p.outerHTML = progresoHTML();
   const z = $('#zonaGuardar'); if(z){ z.innerHTML = botonHTML(); z.querySelectorAll('[data-act]').forEach(b => b.onclick = ev => { ev.preventDefault(); accion(b.dataset.act); }); }
   guardarBorrador();
@@ -597,6 +691,10 @@ async function grabarVideo(clave, item){
 /* ---------- Firma ---------- */
 function iniciarFirma(){
   const c = $('#sig'); if(!c) return;
+  // La firma vale para la lista de salvedades que vio el cliente: si cambió, se borra y se pide de nuevo.
+  if(firmaDesactualizada(S.form)){ Object.assign(S.form, {firma:null, firmaHora:null, firmaNA:null, firmaAviso:true}); guardarBorrador(); }
+  const hint = $('#sigHint'), aviso = !S.form.firma && S.form.firmaAviso;
+  if(hint){ hint.textContent = S.form.firma ? 'Firma cargada' : aviso ? AVISO_REFIRMA : 'Firmar con el dedo'; hint.className = 'hint' + (aviso ? ' warn' : ''); }
   const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
   c.width = r.width * dpr; c.height = r.height * dpr;
   const ctx = c.getContext('2d'); ctx.scale(dpr, dpr); ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.strokeStyle = '#1f2328';
@@ -606,7 +704,8 @@ function iniciarFirma(){
   c.onpointerdown = e => { abajo = true; movs = 0; c.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.moveTo(...pos(e)); };
   c.onpointermove = e => { if(!abajo) return; movs++; ctx.lineTo(...pos(e)); ctx.stroke(); };
   c.onpointercancel = () => { abajo = false; };
-  c.onpointerup = () => { if(!abajo) return; abajo = false; if(movs < 3 && !S.form.firma) return; S.form.firma = c.toDataURL('image/png').split(',')[1]; S.form.firmaHora = ahora(); $('#sigHint').textContent = 'Firma cargada'; refrescarProgreso(); };
+  c.onpointerup = () => { if(!abajo) return; abajo = false; if(movs < 3 && !S.form.firma) return; S.form.firma = c.toDataURL('image/png').split(',')[1]; S.form.firmaHora = ahora(); S.form.firmaNA = firmaClave(S.form); S.form.firmaAviso = false;
+    const hint = $('#sigHint'); hint.textContent = 'Firma cargada'; hint.className = 'hint'; refrescarProgreso(); };
 }
 
 function videoHTML(f, it, clave, txt){
@@ -624,7 +723,15 @@ function quitarExtra(k){ const cap = Object.assign({}, S.form.cap); Reflect.dele
 /* ---------- Guardar ---------- */
 function clavesEsperadas(){
   const f = S.form, ks = [];
-  itemsDe(f.tipo).forEach(it => { if(f.r[it.k] === 'NA') return fotosDe(it, f).forEach(([k]) => ks.push(k)); fotosDe(it, f).forEach(([k]) => ks.push(k)); extrasDe(it.k).forEach(k => ks.push(k)); if(it.antes && f[it.antes.campo] === 'SI') ks.push(it.antes.video); if(it.video) ks.push(it.video); });
+  if(v2(f) || f.cap.info) ks.push('info');
+  itemsDe(f.tipo).forEach(it => {
+    const r = f.r[it.k];
+    if(r === 'NA') return fotosDe(it, f).forEach(([k]) => ks.push(k));
+    if(it.opcional && r !== 'OK' && r !== 'FALLA') return;
+    fotosDe(it, f).forEach(([k]) => ks.push(k)); extrasDe(it.k).forEach(k => ks.push(k));
+    if(it.antes && f[it.antes.campo] === 'SI') ks.push(it.antes.video); if(it.video) ks.push(it.video);
+    if(it.videoFin && r === 'FALLA' && (v2(f) || f.cap[it.videoFin.video])) ks.push(it.videoFin.video);
+  });
   ks.push('firma');
   return ks;
 }
@@ -648,19 +755,25 @@ async function guardarCaso(){
   // Solo sube lo esperado (un ítem pasado a No aplica no manda sus fotos) y lo nuevo o vuelto a capturar.
   const nuevos = archivos.filter(a => claves.includes(a.clave) && f.enviadas[a.clave] !== a.c.hora);
   const checklist = {id:f.id, tipo:f.tipo, bth:f.bth, inicio:f.inicio, gps:f.gps, r:Object.fromEntries(itemsDe(f.tipo).map(it => [it.k, f.r[it.k] || ''])),
-    sellado:f.sellado || '', conecMovia:f.conecMovia || '', adulterado:f.adulterado || '', adultDesc:f.adulterado === 'SI' ? (f.adultDesc || '') : '', polaridad:f.polaridad || '', pines:f.pines || '', pulsador:f.pulsador || '', noVerif:itemsDe(f.tipo).filter(it => !it.na && f.r[it.k] === 'NA').map(it => it.t + ': ' + (f['nv_' + it.k] || '').trim()).join('\n'), limpia:f.limpia || '', cjsell:f.cjsell || '', tension:medidaNum(f.tension) ?? '', sensAuto:f.sensAuto || '', sensFirme:f.sensFirme || '', sensLuz:f.sensLuz || '', sensDist:medidaNum(f.sensDist) ?? '', kgFantasma:f.kgFantasma ?? '', hora:horaPrueba(f), repuestos:f.repuestos, obs:f.obs || '', recibe:f.recibe || '',
+    sellado:f.sellado || '', conecMovia:f.conecMovia || '', adulterado:f.adulterado || '', adultDesc:f.adulterado === 'SI' ? (f.adultDesc || '') : '', polaridad:f.polaridad || '', pines:f.pines || '', pulsador:f.pulsador || '', noVerif:itemsDe(f.tipo).filter(it => !it.na && f.r[it.k] === 'NA').map(it => it.t + ': ' + (f['nv_' + it.k] || '').trim()).join('\n'), limpia:f.limpia || '', cjsell:f.cjsell || '', tension:medidaNum(f.tension) ?? '', sensAuto:f.sensAuto || '', sensFirme:f.sensFirme || '', sensLuz:f.sensLuz || '', sensDist:medidaNum(f.sensDist) ?? '', kgFantasma:f.kgFantasma ?? '',
+    tensionFin:f.r.alim === 'FALLA' ? medidaNum(f.tensionFin) ?? '' : '', sensDistFin:f.r.sens === 'FALLA' ? medidaNum(f.sensDistFin) ?? '' : '', kgFantasmaFin:f.r.fant === 'FALLA' ? f.kgFantasmaFin ?? '' : '', hora:horaPrueba(f), repuestos:f.repuestos, obs:f.obs || '', recibe:f.recibe || '',
     claves, parcial, faltantes: falta};
   let m = S.mios.find(x => x.id === f.id);
   if(!m){ m = {id:f.id, bth:f.bth, inicio:f.inicio, subidas:[]}; S.mios.push(m); }
   m.bth = f.bth; m.tipo = f.tipo; m.esperados = claves.length; m.claves = claves; m.estado = parcial ? 'INCOMPLETO' : 'EN EL CELULAR';
+  if(!parcial) m.tieneInforme = true;
   guardarJSON('mios', S.mios);
   // Todo el envío entra en una sola transacción: si falta espacio, no queda un caso a medias en la cola.
-  const items = [{tipo:'checklist', id:f.id, payload:checklist, kb:2}].concat(nuevos.map(a =>
-    ({tipo:'archivo', id:f.id, kb:a.c.kb, payload:{id:f.id, clave:a.clave, item:a.c.item, tipo:a.c.tipo, mime:a.c.mime, capturado:a.c.hora, datos:a.c.b64}})));
+  // Si el caso ya se había guardado incompleto, los archivos nuevos o re-capturados (ej. firma nueva) van antes del cierre:
+  // así el servidor los acepta mientras el caso sigue INCOMPLETO y recién después lo pasa a COMPLETO.
+  const chItem = {tipo:'checklist', id:f.id, payload:checklist, kb:2};
+  const arItems = nuevos.map(a =>
+    ({tipo:'archivo', id:f.id, kb:a.c.kb, payload:{id:f.id, clave:a.clave, item:a.c.item, tipo:a.c.tipo, mime:a.c.mime, capturado:a.c.hora, datos:a.c.b64}}));
+  const items = !parcial && Object.keys(f.enviadas).length ? arItems.concat([chItem]) : [chItem].concat(arItems);
   await idb('cola', 'readwrite', st => { items.forEach(x => st.add(x)); });
   nuevos.forEach(a => { f.enviadas[a.clave] = a.c.hora; });
   if(parcial){ await kvGuardar('caso:' + f.id, f); resumenCaso('INCOMPLETO'); }
-  else { await kvBorrar('caso:' + f.id); S.casos = S.casos.filter(c => c.id !== f.id); guardarJSON('casos', S.casos); }
+  else { await kvGuardar('informe:' + f.id, formAInforme(f)).catch(() => {}); await kvBorrar('caso:' + f.id); S.casos = S.casos.filter(c => c.id !== f.id); guardarJSON('casos', S.casos); }
   S.form = null; S.err = []; S.pant = 'lista'; render(); window.scrollTo(0, 0);
 }
 
@@ -686,36 +799,48 @@ function soporteHTML(){
   if(!L.length && !S.sop.cargando) h += '<p class="hint" style="padding:12px 14px">No hay checklists.</p>';
   h += '</div><div class="det">';
   if(sel){
-    h += `<h3 style="margin-top:0">B-T-H-${esc(sel.BTH)} ${tag(sel.ESTADO)} <span class="tag info">${TIPOS[sel.TIPO_TRABAJO] || 'Preventivo'}</span></h3><p class="hint">${esc(sel.USUARIO_AGDP || 'BTH no encontrado en TABLET')} · ${esc(sel.TIPO_TOLVA || '—')} · técnico ${esc(sel.TECNICO)} · inicio ${fechaCorta(sel.INICIO)} · GPS ${esc(sel.GPS)} · ${esc(sel.ID)}</p>`;
+    h += `<div class="dethead"><h3 style="margin-top:0">B-T-H-${esc(sel.BTH)} ${tag(sel.ESTADO)} <span class="tag info">${TIPOS[sel.TIPO_TRABAJO] || 'Preventivo'}</span></h3>
+      <button class="btn" style="background:var(--brand)" data-act="imprimir" ${S.sop.imprimiendo ? 'disabled' : ''}>${S.sop.imprimiendo ? 'Preparando PDF…' : 'Imprimir / PDF para cliente'}</button></div><p class="hint">${esc(sel.USUARIO_AGDP || 'BTH no encontrado en TABLET')} · ${esc(sel.TIPO_TOLVA || '—')} · técnico ${esc(sel.TECNICO)} · inicio ${fechaCorta(sel.INICIO)} · GPS ${esc(sel.GPS)} · ${esc(sel.ID)}</p>`;
     h += `<div class="obsbox"><div class="ot">Observaciones del técnico</div>${sel.OBS ? esc(sel.OBS).replace(/\n/g, '<br>') : '<span class="muted">Sin observaciones.</span>'}</div>`;
     // Cada punto con su resultado, sus respuestas y su evidencia, en el orden del checklist.
     const siNo = (v, bien, mal) => v === 'SI' ? `<span class="tag ok">${bien}</span>` : v === 'NO' ? `<span class="tag bad">${mal}</span>` : '';
-    const rango = (v, min, max, u) => v === '' || v === undefined || v === null ? '' : `<span class="tag ${Number(v) < min || Number(v) > max ? 'bad' : 'ok'}">${esc(fmtNum(v))} ${u}</span>`;
+    const vacio = v => v === '' || v === undefined || v === null;
+    const tagNum = (v, bien, u) => vacio(v) ? '' : `<span class="tag ${bien(Number(v)) ? 'ok' : 'bad'}">${esc(fmtNum(v))} ${u}</span>`;
+    // Medición al llegar y, si se arregló, la de después: muestra si el arreglo quedó verificado.
+    const llegFin = (v0, v1, bien, u) => vacio(v1) ? tagNum(v0, bien, u) : `Al llegar ${tagNum(v0, bien, u) || '—'} · Después del arreglo ${tagNum(v1, bien, u)}`;
+    const enRango = k => { const m = ITEMS.find(x => x.k === k).medida; return x => x >= m.min && x <= m.max; };
+    const camPadron = sel.TIENE_CAMARA === true ? 'Tiene cámara' : sel.TIENE_CAMARA === false ? 'No tiene cámara' : '';
+    const camDistinta = (sel.R_CAMARA === 'NO_TIENE' && sel.TIENE_CAMARA === true) || (['OK', 'FALLA'].includes(sel.R_CAMARA) && sel.TIENE_CAMARA === false);
     const DATOS = {
       lleg: [['Algo adulterado, puenteado o mal puesto', sel.ADULTERADO === 'SI' ? '<span class="tag bad">Sí</span>' : sel.ADULTERADO === 'NO' ? 'No' : ''], ['Qué encontró', sel.ADULTERADO === 'SI' ? esc(sel.DETALLE_ADULTERADO || '').replace(/\n/g, '<br>') : '']],
-      alim: [['Polaridad en la bornera', siNo(sel.POLARIDAD_OK, 'Bien', 'Invertida')], ['Tensión en la entrada a la caja', rango(sel.TENSION_V, 11.5, 14, 'V')]],
+      alim: [['Polaridad en la bornera', siNo(sel.POLARIDAD_OK, 'Bien', 'Invertida')], ['Tensión en la entrada a la caja', llegFin(sel.TENSION_V, sel.TENSION_V_FINAL, enRango('alim'), 'V')]],
       conec: [['Pulsador hundido y con luz verde', siNo(sel.PULSADOR_OK, 'Sí', 'No')], ['Pines de la entrada de celdas', siNo(sel.PINES_CELDAS_OK, 'Parejos y firmes', 'Hundidos o con juego')],
         ['Limpiacontactos', sel.LIMPIACONTACTOS === 'SI' ? 'Sí' : ''], ['Kg se movían al mover el cable azul', sel.CONEC_KG_SE_MOVIAN === 'SI' ? '<span class="tag warn">Sí: hay video antes y después</span>' : esc(sel.CONEC_KG_SE_MOVIAN || '')],
         ['Caja sellada al cerrar', sel.CAJA_SELLADA === 'SI' ? 'Sí' : '']],
       deriv: [['Se selló', esc(sel.SELLADO || '')]],
-      fant: [['Kg que sumó el neto', sel.KG_FANTASMA === '' || sel.KG_FANTASMA === undefined ? '' : `<span class="tag ${Number(sel.KG_FANTASMA) >= 40 ? 'bad' : 'ok'}">${esc(sel.KG_FANTASMA)} kg</span>`]],
+      fant: [['Neto de descarga en vacío', llegFin(sel.KG_FANTASMA, sel.KG_FANTASMA_FINAL, x => x < 40, 'kg')]],
       sens: [['Automática al abrir el tubo al llegar', siNo(sel.SENSOR_AUTO_INICIAL, 'Sí', 'No')], ['Firme, sin juego', siNo(sel.SENSOR_FIRME, 'Sí', 'Con juego')],
-        ['Distancia a la chapa testigo', rango(sel.SENSOR_DIST_CM, 0.3, 0.5, 'cm')], ['Luz roja', siNo(sel.SENSOR_LUZ, 'Enciende', 'No enciende')]],
+        ['Distancia a la chapa testigo', llegFin(sel.SENSOR_DIST_CM, sel.SENSOR_DIST_CM_FINAL, enRango('sens'), 'cm')], ['Luz roja', siNo(sel.SENSOR_LUZ, 'Enciende', 'No enciende')]],
+      cam: [['Padrón', camPadron ? esc(camPadron) + (camDistinta ? ' <span class="tag bad">No coincide con el padrón</span>' : '') : '']],
     };
-    const map = {icaja:'R_INST_CAJA',itab:'R_INST_TABLET',isens:'R_INST_SENSOR',icabl:'R_INST_CABLEADO',alim:'R_ALIMENTACION',conec:'R_CONECTORES',deriv:'R_DERIVADORA',bal:'R_BALANZA',fant:'R_FANTASMA',sens:'R_SENSOR',desc:'R_DESCARGA',carga:'R_CARGA'};
-    const tipoSel = sel.TIPO_TRABAJO || 'PREVENTIVO';
-    const motivos = {}; String(sel.NO_VERIFICADO || '').split('\n').forEach(l => { const it = ITEMS.find(x => l.startsWith(x.t + ': ')); if(it) motivos[it.k] = l.slice(it.t.length + 2); });
+    const tipoSel = sel.TIPO_TRABAJO || 'PREVENTIVO', motivos = motivosDe(sel);
     const porHora = xs => xs.slice().sort((x, y) => String(x.capturado || '').localeCompare(String(y.capturado || '')));
     const galeria = xs => !xs.length ? '' : `<div class="galeria">${porHora(xs).map(archivoSopHTML).join('')}</div>` + (xs.some(a => !S.sop.vistos[a.fileId]) ? `<button class="textbtn" data-verpunto="${esc(xs.map(a => a.fileId).join(','))}">Ver las ${xs.length} fotos y videos de este punto</button>` : '');
     const usados = new Set();
+    const evrows = filas => filas.filter(d => d[1]).map(d => `<div class="evrow"><span>${d[0]}</span><span>${d[1]}</span></div>`).join('');
+    // Equipo: BTH contra el padrón y la foto de la pantalla INFO.
+    const archEq = sel.archivos.filter(a => a.item === 'equipo'); archEq.forEach(a => usados.add(a.fileId));
+    h += `<div class="sopitem ${sel.BTH_VALIDO === 'NO' ? 'mal' : ''}"><div class="sih"><span>Equipo</span>${sel.BTH_VALIDO === 'SI' ? '<span class="tag ok">BTH en el padrón</span>' : sel.BTH_VALIDO === 'NO' ? '<span class="tag bad">BTH no figura en TABLET</span>' : ''}</div>
+      ${evrows([['Tipo de tolva', esc(sel.TIPO_TOLVA || '—')], ['Cámara según el padrón', esc(camPadron || '—')]])}${galeria(archEq)}</div>`;
     itemsDe(tipoSel).forEach((it, n) => {
-      const v = sel[map[it.k]] || '';
-      const tag = it.sinRes ? '' : v === 'OK' ? '<span class="tag ok">Bien al llegar</span>' : v === 'FALLA' ? '<span class="tag bad">Con falla al llegar</span>' : v === 'NA' ? `<span class="tag ${it.na ? 'bad' : 'warn'}">${it.na ? 'Sin verificar: el cliente no tenía el tractor' : 'No verificado'}</span>` : '<span class="tag warn">sin responder</span>';
+      const v = sel[MAP_RES[it.k]] || '', sinRevisar = it.opcional && v !== 'OK' && v !== 'FALLA' && v !== 'NO_TIENE';
+      const tg = it.sinRes ? '' : it.opcional ? (v === 'OK' ? '<span class="tag ok">Bien</span>' : v === 'FALLA' ? '<span class="tag bad">Con falla</span>' : v === 'NO_TIENE' ? '<span class="tag">No tiene cámara</span>' : '<span class="tag">Sin revisar (opcional)</span>')
+        : v === 'OK' ? '<span class="tag ok">Bien al llegar</span>' : v === 'FALLA' ? '<span class="tag bad">Con falla al llegar</span>' : v === 'NA' ? `<span class="tag ${it.na ? 'bad' : 'warn'}">${it.na ? 'Sin verificar: el cliente no tenía el tractor' : 'No verificado'}</span>` : '<span class="tag warn">sin responder</span>';
       const arch = sel.archivos.filter(a => a.item === it.k); arch.forEach(a => usados.add(a.fileId));
-      const filas = (DATOS[it.k] || []).filter(d => d[1]);
+      const filas = (DATOS[it.k] || []).slice();
       if(motivos[it.k]) filas.push(['Motivo', esc(motivos[it.k])]);
-      h += `<div class="sopitem ${v === 'FALLA' || (it.k === 'lleg' && sel.ADULTERADO === 'SI') ? 'mal' : v === 'NA' ? 'nv' : ''}"><div class="sih"><span>${n + 1}. ${it.t}</span>${tag}</div>
-        ${filas.map(d => `<div class="evrow"><span>${d[0]}</span><span>${d[1]}</span></div>`).join('')}${galeria(arch)}${!arch.length && v !== 'NA' ? '<p class="hint">Sin fotos ni videos.</p>' : ''}</div>`;
+      h += `<div class="sopitem ${v === 'FALLA' || (it.k === 'lleg' && sel.ADULTERADO === 'SI') || (it.opcional && camDistinta) ? 'mal' : v === 'NA' && !it.opcional ? 'nv' : ''}"><div class="sih"><span>${n + 1}. ${it.t}</span>${tg}</div>
+        ${evrows(filas)}${galeria(arch)}${!arch.length && v !== 'NA' && v !== 'NO_TIENE' && !sinRevisar ? '<p class="hint">Sin fotos ni videos.</p>' : ''}</div>`;
     });
     const firma = sel.archivos.filter(a => a.item === 'conformidad'); firma.forEach(a => usados.add(a.fileId));
     h += `<div class="sopitem"><div class="sih"><span>Repuestos y conformidad</span></div>
@@ -727,7 +852,7 @@ function soporteHTML(){
     if(sel.CARPETA_URL) h += `<p class="hint"><a href="${esc(sel.CARPETA_URL)}" target="_blank" rel="noopener">Abrir la carpeta en Drive</a> (necesita acceso con la cuenta dueña)</p>`;
     h += `<div class="webbox"><div class="wt">Paso de Soporte en AGDP Web</div><ol style="font-size:.9rem;margin:0;padding-left:20px">
       <li>Abrir las descargas de ${esc(sel.USUARIO_AGDP || 'el usuario del BTH')} y filtrar por el día ${diaCorto(sel.INICIO)}.</li>
-      <li>Buscar la descarga con destino MANTENIMIENTO de ese día y del BTH ${esc(sel.BTH)}. Puede haber más de una (la del peso fantasma): tomar la que dice Descarga automática.</li>
+      <li>Buscar la descarga con destino MANTENIMIENTO de ese día y del BTH ${esc(sel.BTH)}. Puede haber más de una (la de la prueba en vacío): tomar la que dice Descarga automática.</li>
       <li>Confirmar el ícono de TIPO: Descarga automatica. (estado 3). Si dice Descarga manual en balanza. (28), el sensor no disparó.</li>
       <li>Confirmar que la posición coincide con el GPS del checklist.</li></ol></div>`;
     if(sel.MOTIVO_OBS) h += `<div class="errors" style="margin:10px 0">Observado: ${esc(sel.MOTIVO_OBS)}</div>`;
@@ -742,6 +867,118 @@ function soporteHTML(){
     }
   }
   return h + '</div></div>';
+}
+// Columna de la planilla con el resultado de cada punto.
+const MAP_RES = {icaja:'R_INST_CAJA',itab:'R_INST_TABLET',isens:'R_INST_SENSOR',icabl:'R_INST_CABLEADO',alim:'R_ALIMENTACION',conec:'R_CONECTORES',deriv:'R_DERIVADORA',bal:'R_BALANZA',fant:'R_FANTASMA',sens:'R_SENSOR',desc:'R_DESCARGA',cam:'R_CAMARA',carga:'R_CARGA'};
+// Motivo de cada punto no verificado: NO_VERIFICADO guarda una línea "<título>: <motivo>" por punto.
+function motivosDe(sel){
+  const motivos = {};
+  String(sel.NO_VERIFICADO || '').split('\n').forEach(l => { const it = ITEMS.find(x => l.startsWith(x.t + ': ')); if(it) motivos[it.k] = l.slice(it.t.length + 2); });
+  return motivos;
+}
+
+/* ---------- Informe imprimible para el cliente ---------- */
+const fechaInforme = iso => { const d = new Date(iso); return !iso || isNaN(d) ? '—' : d.toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit', year:'numeric', timeZone:'America/Argentina/Buenos_Aires'}); };
+// Datos técnicos de un punto en texto llano, para el cliente.
+function detalleInforme(sel, k, v, motivos){
+  const vacio = x => x === '' || x === undefined || x === null;
+  const med = (v0, v1, u) => vacio(v0) && vacio(v1) ? '' : vacio(v1) ? `${fmtNum(v0)} ${u}` : `al llegar ${vacio(v0) ? '—' : fmtNum(v0) + ' ' + u}; después del arreglo ${fmtNum(v1)} ${u}`;
+  const con = (txt, x) => x ? txt + ': ' + x : '';
+  if(v === 'NA') return [k === 'alim' ? 'Sin tractor: el equipo se probó con otra fuente de 12 V' : con('Motivo', motivos[k] || 'sin motivo cargado')];
+  const d = {
+    alim: [sel.POLARIDAD_OK === 'SI' ? 'Polaridad correcta' : sel.POLARIDAD_OK === 'NO' ? 'Polaridad invertida' : '', con('Tensión en la entrada a la caja', med(sel.TENSION_V, sel.TENSION_V_FINAL, 'V'))],
+    conec: [sel.PULSADOR_OK === 'NO' ? 'Pulsador de encendido sin hundir o sin luz' : '', sel.PINES_CELDAS_OK === 'SI' ? 'Pines de celdas parejos y firmes' : sel.PINES_CELDAS_OK === 'NO' ? 'Pines de celdas hundidos o con juego' : '',
+      sel.CONEC_KG_SE_MOVIAN === 'SI' ? 'Los kg se movían al mover el cable azul' : '', sel.LIMPIACONTACTOS === 'SI' ? 'Limpiacontactos aplicado' : '', sel.CAJA_SELLADA === 'SI' ? 'Caja cerrada y sellada' : ''],
+    deriv: [sel.SELLADO === 'Sí' ? 'Caja sellada' : sel.SELLADO === 'No hizo falta' ? 'Sellado en buen estado' : ''],
+    fant: [con('Neto de descarga en vacío', med(sel.KG_FANTASMA, sel.KG_FANTASMA_FINAL, 'kg'))],
+    sens: [sel.SENSOR_FIRME === 'SI' ? 'Sensor firme' : sel.SENSOR_FIRME === 'NO' ? 'Sensor con juego' : '', con('Distancia a la chapa testigo', med(sel.SENSOR_DIST_CM, sel.SENSOR_DIST_CM_FINAL, 'cm')),
+      sel.SENSOR_LUZ === 'NO' ? 'Sin luz roja del sensor' : ''],
+  }[k] || [];
+  return d.filter(Boolean);
+}
+// Convierte un formulario local del técnico al formato de informe, para imprimirlo/guardarlo como PDF incluso sin señal.
+function formAInforme(f){
+  const sel = {
+    TIPO_TRABAJO: f.tipo || 'PREVENTIVO', BTH: f.bth || '', INICIO: f.inicio || '',
+    TIPO_TOLVA: f.bthInfo && typeof f.bthInfo === 'object' ? (f.bthInfo.tolva || '') : '',
+    TECNICO: S.sesion ? S.sesion.usuario : '', TECNICO_NOMBRE: S.sesion ? (S.sesion.nombre || S.sesion.usuario) : '',
+    ESTADO: 'PRELIMINAR', REPUESTOS: (f.repuestos || []).join(', '), OBS: f.obs || '', RECIBE: f.recibe || '',
+    ADULTERADO: f.adulterado || '', DETALLE_ADULTERADO: f.adulterado === 'SI' ? (f.adultDesc || '') : '',
+    POLARIDAD_OK: f.polaridad || '', TENSION_V: medidaNum(f.tension) ?? '', TENSION_V_FINAL: f.r.alim === 'FALLA' ? (medidaNum(f.tensionFin) ?? '') : '',
+    PULSADOR_OK: f.pulsador || '', PINES_CELDAS_OK: f.pines || '', CONEC_KG_SE_MOVIAN: f.conecMovia || '',
+    LIMPIACONTACTOS: f.limpia || '', CAJA_SELLADA: f.cjsell || '', SELLADO: f.sellado || '',
+    KG_FANTASMA: f.kgFantasma ?? '', KG_FANTASMA_FINAL: f.r.fant === 'FALLA' ? (f.kgFantasmaFin ?? '') : '',
+    SENSOR_FIRME: f.sensFirme || '', SENSOR_DIST_CM: medidaNum(f.sensDist) ?? '', SENSOR_DIST_CM_FINAL: f.r.sens === 'FALLA' ? (medidaNum(f.sensDistFin) ?? '') : '',
+    SENSOR_LUZ: f.sensLuz || '',
+    NO_VERIFICADO: itemsDe(f.tipo).filter(it => !it.na && f.r[it.k] === 'NA').map(it => it.t + ': ' + (f['nv_' + it.k] || '').trim()).join('\n'),
+    archivos: [],
+  };
+  itemsDe(f.tipo).forEach(it => { if(MAP_RES[it.k]) sel[MAP_RES[it.k]] = f.r[it.k] || ''; });
+  const firma = f.firma ? {mime: 'image/png', datos: f.firma} : null;
+  return {sel, firma};
+}
+function informeHTML(sel, firmaLocal){
+  const tipoSel = sel.TIPO_TRABAJO || 'PREVENTIVO', motivos = motivosDe(sel), filas = [], salv = [];
+  const RES = {OK:['Bien', 'ok'], FALLA:['Con falla — resuelto en campo', 'bad'], NA:['Sin verificar', 'nv']}, CAM = {OK:['Bien', 'ok'], FALLA:['Con falla', 'bad'], NO_TIENE:['No tiene cámara', '']};
+  itemsDe(tipoSel).forEach((it, i) => {
+    const n = i + 1, v = sel[MAP_RES[it.k]] || '';
+    if(it.k === 'lleg'){ if(sel.ADULTERADO === 'SI') filas.push([n, it.t, ['Se encontró algo adulterado o mal puesto', 'bad'], [sel.DETALLE_ADULTERADO || '']]); return; }
+    if(it.sinRes) return;
+    if(it.opcional){ if(CAM[v]) filas.push([n, it.t, CAM[v], []]); return; }
+    if(v === 'NA') salv.push({k: it.k, n, t: it.t, motivo: motivos[it.k] || ''});
+    filas.push([n, it.t, RES[v] || ['Sin dato', ''], detalleInforme(sel, it.k, v, motivos)]);
+  });
+  const vis = S.sop.vistos, firma = (sel.archivos || []).find(a => a.item === 'conformidad'), fv = firmaLocal || (firma && vis[firma.fileId]);
+  const img = fv && fv.datos && /^image\/[a-z0-9.+-]+$/.test(fv.mime || '') ? `<img class="pi-firma" src="data:${fv.mime};base64,${fv.datos}" alt="Firma del cliente">` : '<div class="pi-sinfirma">Firma no disponible</div>';
+  const dato = (l, v) => `<div><span>${l}</span><b>${esc(v || '—')}</b></div>`;
+  const sello = sel.ESTADO === 'VALIDADO' ? '<div class="pi-sello">Validado por Soporte Corvus</div>' : '<div class="pi-sello pi-prelim">Informe preliminar · pendiente de validación</div>';
+  return `<div class="pi-head"><img src="logo-corvus.png" alt="Corvus"><div><div class="pi-tit">${tipoSel === 'INSTALACION' ? 'Informe de Instalación AGDP' : 'Informe de Mantenimiento Preventivo'}</div>
+      <div class="pi-sub">B-T-H-${esc(sel.BTH)} · ${fechaInforme(sel.INICIO)}</div></div>${sello}</div>
+    <div class="pi-datos">${dato('Fecha', fechaInforme(sel.INICIO))}${dato('Equipo', 'B-T-H-' + sel.BTH)}${dato('Tipo de tolva', sel.TIPO_TOLVA)}${sel.USUARIO_AGDP ? dato('Cliente', sel.USUARIO_AGDP) : ''}${dato('Técnico', sel.TECNICO_NOMBRE || sel.TECNICO)}</div>
+    <h2 class="pi-h">Puntos revisados</h2>
+    <table class="pi-tabla"><thead><tr><th>Punto</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody>
+      ${filas.map(([n, t, [res, cls], det]) => `<tr><td>${n}. ${esc(t)}</td><td class="pi-r ${cls}">${esc(res)}</td><td>${det.map(esc).join('<br>')}</td></tr>`).join('')}
+    </tbody></table>
+    <h2 class="pi-h">Repuestos Corvus utilizados</h2><p>${esc(sel.REPUESTOS || 'Ninguno')}</p>
+    ${sel.OBS ? `<h2 class="pi-h">Observaciones del técnico</h2><p>${esc(sel.OBS).replace(/\n/g, '<br>')}</p>` : ''}
+    ${salv.length ? nvboxHTML(salv) : ''}
+    <h2 class="pi-h">Conformidad del cliente</h2><div class="pi-conf"><div>Recibió: <b>${esc(sel.RECIBE || '—')}</b></div>${img}</div>`;
+}
+async function imprimirHtml(html, bth, inicio){
+  const prev = $('#printInforme'); if(prev) prev.remove();
+  const div = document.createElement('div'); div.id = 'printInforme'; div.className = 'print-only';
+  div.innerHTML = html; document.body.appendChild(div);
+  // Las imágenes (logo y firma) tienen que estar cargadas antes de abrir el diálogo de impresión.
+  await Promise.all([...div.querySelectorAll('img')].map(im => im.decode ? im.decode().catch(() => {}) : null));
+  const titulo = document.title;
+  document.title = 'Informe B-T-H-' + bth + ' ' + fechaInforme(inicio).replace(/\//g, '-');
+  // El bloque queda oculto en pantalla hasta la próxima impresión: algunos navegadores móviles disparan afterprint antes de terminar.
+  window.addEventListener('afterprint', () => { document.title = titulo; }, {once:true});
+  window.print();
+}
+async function imprimirInforme(){
+  const sel = S.sop.lista.find(c => c.ID === S.sop.sel); if(!sel || S.sop.imprimiendo) return;
+  const id = sel.ID, firma = sel.archivos.find(a => a.item === 'conformidad');
+  // La firma tiene que estar descargada para ir embebida en el informe.
+  if(firma && !(S.sop.vistos[firma.fileId] && S.sop.vistos[firma.fileId].datos)){
+    S.sop.imprimiendo = true; S.sop.error = '';
+    try{ await verArchivo(firma.fileId); } finally { S.sop.imprimiendo = false; render(); }
+    if(S.sop.sel !== id) return;
+    if(!(S.sop.vistos[firma.fileId] && S.sop.vistos[firma.fileId].datos)){ S.sop.error = S.sop.error || 'No se pudo cargar la firma: probá de nuevo.'; return render(); }
+  }
+  await imprimirHtml(informeHTML(sel), sel.BTH, sel.INICIO);
+}
+async function imprimirForm(){
+  if(!S.form || !bthListo(S.form) || !S.form.tipo) return;
+  const {sel, firma} = formAInforme(S.form);
+  await imprimirHtml(informeHTML(sel, firma), sel.BTH, sel.INICIO);
+}
+async function imprimirCerrado(id){
+  const guardado = await kvLeer('informe:' + id).catch(() => null);
+  if(!guardado){ alert('El informe de este trabajo no está guardado en este celular.'); return; }
+  const m = S.mios.find(x => x.id === id);
+  const sel = Object.assign({}, guardado.sel, m ? {ESTADO: m.estado} : {});
+  await imprimirHtml(informeHTML(sel, guardado.firma), sel.BTH, sel.INICIO);
 }
 function archivoSopHTML(a){
   const v = S.sop.vistos[a.fileId];
@@ -771,6 +1008,7 @@ function bind(){
   $$('[data-ver]').forEach(b => b.onclick = () => verArchivo(b.dataset.ver));
   $$('[data-verpunto]').forEach(b => b.onclick = () => verVarios(b.dataset.verpunto.split(',')));
   $$('[data-abrir]').forEach(b => b.onclick = () => abrirCaso(b.dataset.abrir));
+  $$('[data-pdf]').forEach(b => b.onclick = () => imprimirCerrado(b.dataset.pdf));
   $$('[data-descartar]').forEach(b => b.onclick = async () => {
     if(!confirm('¿Descartar este trabajo? Nunca se guardó: se pierde lo cargado en el celular.')) return;
     await kvBorrar('caso:' + b.dataset.descartar); S.casos = S.casos.filter(c => c.id !== b.dataset.descartar); guardarJSON('casos', S.casos); render();
@@ -779,7 +1017,11 @@ function bind(){
   $$('[data-quitar]').forEach(b => b.onclick = () => quitarExtra(b.dataset.quitar));
   $$('.pills[data-campo]').forEach(p => p.querySelectorAll('button').forEach(b => b.onclick = () => { S.form[p.dataset.campo] = b.dataset.v; render(); guardarBorrador(); }));
   $$('.pills[data-tipo]').forEach(p => p.querySelectorAll('button').forEach(b => b.onclick = () => { S.form.tipo = b.dataset.v; render(); guardarBorrador(); }));
-  $$('.pills[data-item]').forEach(p => p.querySelectorAll('button').forEach(b => b.onclick = () => { S.form.r[p.dataset.item] = b.dataset.v; render(); guardarBorrador(); }));
+  $$('.pills[data-item]').forEach(p => p.querySelectorAll('button').forEach(b => b.onclick = () => {
+    const k = p.dataset.item, it = ITEMS.find(x => x.k === k);
+    // En un punto opcional, tocar la opción marcada la desmarca: queda sin revisar.
+    if(it && it.opcional && S.form.r[k] === b.dataset.v) Reflect.deleteProperty(S.form.r, k); else S.form.r[k] = b.dataset.v;
+    render(); guardarBorrador(); }));
   $$('[data-foto]').forEach(b => b.onclick = () => tomarFoto(b.dataset.foto, b.dataset.item));
   $$('[data-ej]').forEach(b => b.onclick = ev => { ev.preventDefault(); verEjemplo(b.dataset.ej, b.dataset.ejt); });
   $$('[data-video]').forEach(b => b.onclick = () => grabarVideo(b.dataset.video, b.dataset.item));
@@ -808,7 +1050,9 @@ async function accion(a){
   if(a === 'buscarbth'){ clearTimeout(bthTimer); return buscarBth(); }
   if(a === 'verfalta'){ S.err = faltantes(); render(); const e = $('.errors'); if(e) e.scrollIntoView({block:'center'}); return; }
   if(a === 'bthnuevo'){ S.form.bthInfo = {tolva:'', cam:false, nuevo:true}; pintarBthEstado(); guardarBorrador(); return; }
-  if(a === 'borrarfirma'){ S.form.firma = null; S.form.firmaHora = null; render(); guardarBorrador(); return; }
+  if(a === 'borrarfirma'){ Object.assign(S.form, {firma:null, firmaHora:null, firmaNA:null, firmaAviso:false}); render(); guardarBorrador(); return; }
+  if(a === 'imprimir') return imprimirInforme();
+  if(a === 'imprimirForm') return imprimirForm();
   if(a === 'guardar') return guardar();
   if(a === 'reintentar'){ S.colaError = ''; return procesarCola(true); }
   if(a === 'recargar') return cargarSoporte();

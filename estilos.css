@@ -96,3 +96,8 @@ textarea{min-height:70px;resize:vertical}
 .galeria .ga{border:1px solid var(--line);border-radius:8px;padding:6px;font-size:.75rem;color:var(--muted);background:#fafbfc}
 .galeria img,.galeria video{width:100%;border-radius:4px;display:block;margin-bottom:4px}
 .galeria button{width:100%;border:1px dashed #9aa4b1;background:#fff;border-radius:6px;padding:18px 4px;cursor:pointer;font:inherit;font-size:.78rem}
+
+/* Observaciones del técnico en Soporte: lo primero que se lee del caso */
+.obsbox{border-left:4px solid var(--accent);background:var(--accent-soft);padding:10px 12px;margin:10px 0 12px;border-radius:6px;font-size:.95rem;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.obsbox .ot{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--accent);margin-bottom:4px}
+.obsbox .muted{color:var(--muted)}

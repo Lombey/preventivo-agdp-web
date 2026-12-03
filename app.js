@@ -585,6 +585,7 @@ function soporteHTML(){
   h += '</div><div class="det">';
   if(sel){
     h += `<h3 style="margin-top:0">B-T-H-${esc(sel.BTH)} ${tag(sel.ESTADO)} <span class="tag info">${TIPOS[sel.TIPO_TRABAJO] || 'Preventivo'}</span></h3><p class="hint">${esc(sel.USUARIO_AGDP || 'BTH no encontrado en TABLET')} · ${esc(sel.TIPO_TOLVA || '—')} · técnico ${esc(sel.TECNICO)} · inicio ${fechaCorta(sel.INICIO)} · GPS ${esc(sel.GPS)} · ${esc(sel.ID)}</p>`;
+    h += `<div class="obsbox"><div class="ot">Observaciones del técnico</div>${sel.OBS ? esc(sel.OBS).replace(/\n/g, '<br>') : '<span class="muted">Sin observaciones.</span>'}</div>`;
     const map = {icaja:'R_INST_CAJA',itab:'R_INST_TABLET',isens:'R_INST_SENSOR',icabl:'R_INST_CABLEADO',conec:'R_CONECTORES',deriv:'R_DERIVADORA',bal:'R_BALANZA',fant:'R_FANTASMA',sens:'R_SENSOR',desc:'R_DESCARGA',carga:'R_CARGA'};
     const tipoSel = sel.TIPO_TRABAJO || 'PREVENTIVO';
     itemsDe(tipoSel).forEach(it => { const v = sel[map[it.k]] || ''; h += `<div class="evrow"><span>${it.t}</span><span>${v === 'OK' ? '<span class="tag ok">OK</span>' : v === 'FALLA' ? '<span class="tag bad">Falla</span>' : v === 'NA' ? '<span class="tag">No aplica</span>' : '<span class="tag warn">sin responder</span>'}</span></div>`; });
@@ -594,7 +595,6 @@ function soporteHTML(){
       <div class="evrow"><span>Repuestos</span><span>${esc(sel.REPUESTOS || 'ninguno')}</span></div>
       <div class="evrow"><span>Conformidad</span><span>${esc(sel.RECIBE)}</span></div>`;
     if(sel.ESTADO === 'INCOMPLETO' && sel.FALTANTES) h += `<div class="errors" style="margin:10px 0"><b>Guardado incompleto. Falta:</b><br>${esc(sel.FALTANTES).replace(/\n/g, '<br>')}</div>`;
-    if(sel.OBS) h += `<p class="hint">Observaciones: ${esc(sel.OBS)}</p>`;
     h += '<div class="galeria">' + sel.archivos.map(a => {
       const v = S.sop.vistos[a.fileId];
       const cont = !v ? `<button data-ver="${esc(a.fileId)}">Ver ${esc(a.tipo)} (${Math.round(a.bytes / 1024)} KB)</button>` : v === 'cargando' ? '<button disabled>Cargando…</button>' :

@@ -31,8 +31,7 @@ const ITEMS = [
   {k:'conec', sinNA:true, t:'Caja Corvus: luces, pines de celdas y cable azul', crit:'Con la caja encendida: el pulsador debajo de la caja tiene que estar hundido y con la luz verde encendida. Después abrí la caja, mirá las luces, revisá los pines de la entrada de celdas y probá el cable azul con la tablet al lado. Al cerrarla, verificá que quede bien hermética y sin aberturas en los costados.',
     fotos:[['cjcerr','Foto de la caja cerrada, como la encontraste',{ini:true, enc:'Antes de abrirla: la tapa, los 4 tornillos y los cables que entran.'}],
       ['cjbtn','Foto del pulsador de encendido',{ej:'ejemplos/pulsador.jpg', enc:'Debajo de la caja: el pulsador hundido y con la luz verde encendida.'}],
-      ['cjint','Foto del interior al abrir',{ej:'ejemplos/caja-interior.jpg', enc:'Toda la placa y los cables. Se busca humedad, tierra, cables sueltos o soldaduras sin silicona.'}],
-      ['cjluz','Foto de las luces de la placa',{ej:'ejemplos/luces-placa.jpg', enc:'Dos luces verdes en la placa, una fija y otra que titila. Atrás del módulo Bluetooth, una luz roja fija.'}],
+      ['cjint','Foto de la caja abierta y encendida',{ej:'ejemplos/caja-interior.jpg', enc:'Una sola foto con toda la placa, los cables y las luces encendidas: dos verdes en la placa (una fija y otra que titila) y una roja fija atrás del módulo Bluetooth. Se busca humedad, tierra, cables sueltos o soldaduras sin silicona.'}],
       ['cjpin','Foto de los pines de la entrada de celdas',{ej:'ejemplos/pines-celda.jpg', enc:'Desenchufá el cable de celdas. De frente y de cerca: los 4 pines a la misma altura.'}]],
     pregs:[{campo:'pulsador', dato:'responder si el pulsador estaba hundido y con luz verde', pregunta:'¿El pulsador estaba hundido y con la luz verde encendida?', ops:[['SI','Sí'],['NO','No']], malo:'NO'},
       {campo:'pines', dato:'responder si los pines están parejos y sin juego', pregunta:'Tocá cada pin. ¿Están todos a la misma altura y sin juego?', ops:[['SI','Sí'],['NO','No: hundido o con juego']], malo:'NO'},
@@ -347,7 +346,7 @@ function fotoHTML(f, it, [k, lbl, o = {}]){
   if(o.video) return `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${k}" data-item="${it.k}"><span class="thumb">video</span>
     <span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Grabalo o adjuntá uno del celular'}</span></span></button></div>`;
   return `<div class="field"><button class="cap ${c ? 'done' : ''}" data-foto="${k}" data-item="${it.k}">${c ? `<img src="data:${c.mime};base64,${c.b64}" alt="">` : '<span class="thumb">cámara</span>'}
-    <span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir' : esc(o.enc || 'Abre la cámara trasera')}</span></span></button>
+    <span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir' : esc(o.enc || 'Sacala o adjuntá una del celular')}</span></span></button>
     ${o.ej ? `<button class="textbtn ejbtn" data-ej="${esc(o.ej)}" data-ejt="${esc(lbl)}">Ver ejemplo de cómo tiene que salir</button>` : ''}</div>`;
 }
 function pregsHTML(f, it, pregs){
@@ -621,13 +620,15 @@ async function comprimirFoto(file, max = 1280, calidad = 0.75){
     return c.toDataURL('image/jpeg', calidad).split(',')[1];
   } finally { URL.revokeObjectURL(url); }
 }
-async function tomarFoto(clave, item){
-  const file = await elegirArchivo('image/*', 'environment');
+// Foto desde un archivo. Con capture abre directo la cámara; sin capture deja elegir una ya sacada.
+// Toda foto se recomprime a JPEG, así que el formato de la galería no llega al servidor.
+async function tomarFoto(clave, item, capture = 'environment'){
+  const file = await elegirArchivo('image/*', capture);
   if(!file) return;
   let b64;
   try{ b64 = await comprimirFoto(file); }
   catch(e){ b64 = ''; }
-  if(!b64 || !S.form){ if(S.form) alert('No se pudo leer la foto. Sacala de nuevo.'); return; }
+  if(!b64 || !S.form){ if(S.form) alert(capture ? 'No se pudo leer la foto. Sacala de nuevo.' : 'No se pudo leer esa foto. Elegí otra o sacala con la cámara.'); return; }
   S.form.cap[clave] = {tipo:'foto', mime:'image/jpeg', b64, kb: kbDe(b64), hora: ahora(), item};
   render(); guardarBorrador();
 }
@@ -652,21 +653,27 @@ async function videoDeArchivo(clave, item, capture = 'environment'){
   f.cap[clave] = {tipo:'video', mime, b64, kb: kbDe(b64), hora: ahora(), item};
   render(); guardarBorrador();
 }
-// Al tocar un video: grabarlo con la app o adjuntar uno que ya está en el celular.
+// Al tocar una foto o un video: capturarlo en el momento o adjuntar uno que ya está en el celular.
 // El selector de archivos se abre dentro del mismo toque: iPhone no lo abre fuera de un gesto.
-function elegirVideo(clave, item){
-  const ov = document.createElement('div'); ov.className = 'elegirvid';
-  ov.innerHTML = '<div class="caja"><button class="btn-main" data-op="grabar">Grabar video</button>' +
-    '<button class="btn-main sec" data-op="adjuntar">Adjuntar un video del celular</button>' +
+function menuCaptura(capturar, adjuntar, alCapturar, alAdjuntar){
+  const ov = document.createElement('div'); ov.className = 'menucap';
+  ov.innerHTML = '<div class="caja"><button class="btn-main" data-op="capturar">' + capturar + '</button>' +
+    '<button class="btn-main sec" data-op="adjuntar">' + adjuntar + '</button>' +
     '<button class="textbtn" data-op="cancelar">Cancelar</button></div>';
   document.body.appendChild(ov);
   ov.onclick = ev => {
     const b = ev.target.closest('[data-op]');
     if(!b && ev.target !== ov) return;
     ov.remove();
-    if(b && b.dataset.op === 'grabar') grabarVideo(clave, item);
-    else if(b && b.dataset.op === 'adjuntar') videoDeArchivo(clave, item, null);
+    if(b && b.dataset.op === 'capturar') alCapturar();
+    else if(b && b.dataset.op === 'adjuntar') alAdjuntar();
   };
+}
+function elegirVideo(clave, item){
+  menuCaptura('Grabar video', 'Adjuntar un video del celular', () => grabarVideo(clave, item), () => videoDeArchivo(clave, item, null));
+}
+function elegirFoto(clave, item){
+  menuCaptura('Sacar foto', 'Adjuntar una foto del celular', () => tomarFoto(clave, item), () => tomarFoto(clave, item, null));
 }
 function sinCamaraApp(){
   S.sinCamara = true;
@@ -1064,7 +1071,7 @@ function bind(){
     if(!confirm('¿Descartar este trabajo? Nunca se guardó: se pierde lo cargado en el celular.')) return;
     await kvBorrar('caso:' + b.dataset.descartar); S.casos = S.casos.filter(c => c.id !== b.dataset.descartar); guardarJSON('casos', S.casos); render();
   });
-  $$('[data-extra]').forEach(b => b.onclick = () => tomarFoto(nuevaExtra(b.dataset.extra), b.dataset.extra));
+  $$('[data-extra]').forEach(b => b.onclick = () => elegirFoto(nuevaExtra(b.dataset.extra), b.dataset.extra));
   $$('[data-quitar]').forEach(b => b.onclick = () => quitarExtra(b.dataset.quitar));
   $$('.pills[data-campo]').forEach(p => p.querySelectorAll('button').forEach(b => b.onclick = () => { S.form[p.dataset.campo] = b.dataset.v; render(); guardarBorrador(); }));
   $$('.pills[data-tipo]').forEach(p => p.querySelectorAll('button').forEach(b => b.onclick = () => { S.form.tipo = b.dataset.v; render(); guardarBorrador(); }));
@@ -1073,7 +1080,7 @@ function bind(){
     // En un punto opcional, tocar la opción marcada la desmarca: queda sin revisar.
     if(it && it.opcional && S.form.r[k] === b.dataset.v) Reflect.deleteProperty(S.form.r, k); else S.form.r[k] = b.dataset.v;
     render(); guardarBorrador(); }));
-  $$('[data-foto]').forEach(b => b.onclick = () => tomarFoto(b.dataset.foto, b.dataset.item));
+  $$('[data-foto]').forEach(b => b.onclick = () => elegirFoto(b.dataset.foto, b.dataset.item));
   $$('[data-ej]').forEach(b => b.onclick = ev => { ev.preventDefault(); verEjemplo(b.dataset.ej, b.dataset.ejt); });
   $$('[data-video]').forEach(b => b.onclick = () => elegirVideo(b.dataset.video, b.dataset.item));
   $$('[data-rep]').forEach(i => i.onchange = () => {

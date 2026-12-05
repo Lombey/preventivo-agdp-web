@@ -26,8 +26,6 @@ const ITEMS = [
     na:{txt:'No se puede probar: no está el tractor', hint:'La alimentación del tractor queda sin verificar: que el resto funcione con otra fuente no garantiza que funcione al conectarlo al tractor. Avisale al cliente que es por no tenerlo disponible; queda escrito arriba de su firma. Alimentá el equipo con otra fuente de 12 V en buen estado y seguí con el resto de las pruebas.',
       foto:['afuente','Foto de la fuente con la que alimentaste el equipo',{enc:'Que se vea la fuente y la conexión a la ficha de entrada de la caja.'}]},
     pregs:[{campo:'polaridad', dato:'responder si la polaridad estaba bien', pregunta:'¿Positivo y negativo estaban bien en la bornera?', ops:[['SI','Sí'],['NO','No, invertidos']], malo:'NO'}], quedo:true},
-  {k:'carga', t:'Carga de la tablet', crit:'Enchufá el cargador del equipo en la ficha hembra y su cable en la tablet: tiene que mostrar que carga. Si no carga, probá con otro cargador o cable; lo que cambies, marcalo en Repuestos. No midas la ficha hembra con el tester: se puede hacer un corto.',
-    fotos:[['carga','Foto de la tablet cargando',{enc:'Con el cargador enchufado: que se vea el ícono o el aviso de carga.'}]]},
   {k:'conec', sinNA:true, t:'Caja Corvus: luces, pines de celdas y cable azul', crit:'Con la caja encendida: el pulsador debajo de la caja tiene que estar hundido y con la luz verde encendida. Después abrí la caja, mirá las luces, revisá los pines de la entrada de celdas y probá el cable azul con la tablet al lado. Al cerrarla, verificá que quede bien hermética y sin aberturas en los costados.',
     fotos:[['cjcerr','Foto de la caja cerrada, como la encontraste',{ini:true, enc:'Antes de abrirla: la tapa, los 4 tornillos y los cables que entran.'}],
       ['cjbtn','Foto del pulsador de encendido',{ej:'ejemplos/pulsador.jpg', enc:'Debajo de la caja: el pulsador hundido y con la luz verde encendida.'}],
@@ -40,12 +38,7 @@ const ITEMS = [
     antes:{campo:'conecMovia', pregunta:'¿Los kg se movían al mover el cable azul?', video:'vconeca', txt:'Video ANTES de arreglar: los kg se mueven al mover el cable', txtDespues:'Video DESPUÉS de arreglar: los kg ya no se mueven'}, quedo:false,
     fotosFin:[['cjtapa','Foto de la caja cerrada y sellada',{enc:'Tapa con los 4 tornillos ajustados, junta en su lugar, bien hermética y sin aberturas en los costados, con fichas y prensacables ajustados.'}]],
     pregsFin:[{campo:'cjsell', dato:'confirmar que la caja quedó bien hermética', pregunta:'¿La caja quedó cerrada, bien hermética y sin aberturas en los costados ni lugar por donde entre agua?', ops:[['SI','Sí']]}]},
-  {k:'deriv', sinNA:true, t:'Caja derivadora de celdas', crit:'Aislada del agua, sin conectores flojos adentro. Con golpes secos, el peso no cambia. Si el sello o la junta están dañados, se sella. Al cerrarla tiene que quedar estanca: no debe entrar agua.',
-    fotos:[['deriv0','Foto de la caja derivadora cerrada, como la encontraste',{ini:true, enc:'Antes de abrirla: tapa, prensacables y sellado.'}],['deriv1','Foto del interior de la caja destapada',{enc:'Toda la caja abierta: conectores, cables y si hay agua, humedad o tierra.'}],['deriv2','Foto de la caja cerrada y sellada',{enc:'Tapa, prensacables y sellado: que no pueda entrar agua.'}]], sellado:true},
-  {k:'bal', sinNA:true, t:'Balanza estable y cero', crit:'Etiqueta Estable encendida, sin alerta CELDA DESCONECTADA, cero correcto. El peso reacciona a una carga y vuelve a Estable.', fotos:[['cab','Foto de la pantalla de la tablet con el peso (parte de arriba)']]},
-  {k:'fant', t:'Neto de descarga en vacío', crit:'Antes, en la tablet elegí el establecimiento, el lote no identificado y el destino MANTENIMIENTO. Con la tolva parada y vacía, abrí el tubo como si fuera una descarga y cerralo: el neto tiene que quedar en 0 kg (ideal: 0 a 20 kg; aceptable: menos de 40 kg).', fotos:[], video:'vfant', videoTxt:'Video: abrí y cerrá el tubo con la tablet a la vista', kg:true, quedo:false,
-    videoFin:{video:'vfantq', txtAntes:'Video ANTES de arreglar: abrí y cerrá el tubo; se ve cuánto cambia el neto', txt:'Video DESPUÉS de arreglar: abrí y cerrá el tubo; el neto casi no cambia'}},
-  {k:'sens', t:'Sensor inductivo', crit:'Primero, sin tocar nada: abrí el tubo y filmá la tablet para ver si aparece la etiqueta Automática. Después revisá la colocación: firme, sin juego y a 0,3 a 0,5 cm de la chapa testigo. Si la luz roja no enciende, sacalo del soporte y acercale un metal al cabezal. Si sigue sin encender, cambialo por un repuesto y probalo.',
+  {k:'sens', t:'Sensor inductivo', crit:'Antes, en la tablet elegí el establecimiento, el lote no identificado y el destino MANTENIMIENTO. Después, sin tocar nada: abrí el tubo y filmá la tablet para ver si aparece la etiqueta Automática. Después revisá la colocación: firme, sin juego y a 0,3 a 0,5 cm de la chapa testigo. Si la luz roja no enciende, sacalo del soporte y acercale un metal al cabezal. Si sigue sin encender, cambialo por un repuesto y probalo.',
     fotos:[['vsens0','Video: abrí el tubo como lo encontraste y filmá si aparece Automática en la tablet',{ini:true, video:true}],
       ['senscol','Foto de la colocación del sensor',{enc:'De costado: que se vea el soporte y la distancia entre el cabezal y la chapa testigo.'}],
       ['sensled','Foto del sensor con la luz roja encendida',{enc:'Con la chapa testigo frente al cabezal: que se vea la luz roja.'}]],
@@ -54,9 +47,17 @@ const ITEMS = [
       {campo:'sensLuz', dato:'responder si enciende la luz roja', pregunta:'¿Enciende la luz roja con la chapa testigo enfrente?', ops:[['SI','Sí'],['NO','No: fuera del soporte con metal tampoco']], malo:'NO'}],
     medida:{campo:'sensDist', campoFin:'sensDistFin', label:'Distancia entre el cabezal y la chapa testigo', labelFin:'Distancia después del arreglo', unidad:'cm', min:0.3, max:0.5}, quedo:true,
     quedoFoto:['sensq', 'Foto de la colocación después del arreglo', {enc:'De costado: el soporte y la distancia entre el cabezal y la chapa testigo.'}]},
+  {k:'carga', t:'Carga de la tablet', crit:'Enchufá el cargador del equipo en la ficha hembra y su cable en la tablet: tiene que mostrar que carga. Si no carga, probá con otro cargador o cable; lo que cambies, marcalo en Repuestos. No midas la ficha hembra con el tester: se puede hacer un corto.',
+    fotos:[['carga','Foto de la tablet cargando',{enc:'Con el cargador enchufado: que se vea el ícono o el aviso de carga.'}]]},
   {k:'desc', t:'Descarga automática de prueba', crit:'Al mover el tubo o el volquete, aparece la etiqueta Automática y la descarga cierra sola. Destino MANTENIMIENTO.', fotos:[['disp','Foto del DISPLAY con la etiqueta Automática']], prueba:true, quedo:false},
+  {k:'deriv', sinNA:true, t:'Caja derivadora de celdas', crit:'Aislada del agua, sin conectores flojos adentro. Con golpes secos, el peso no cambia. Si el sello o la junta están dañados, se sella. Al cerrarla tiene que quedar estanca: no debe entrar agua.',
+    fotos:[['deriv0','Foto de la caja derivadora cerrada, como la encontraste',{ini:true, enc:'Antes de abrirla: tapa, prensacables y sellado.'}],['deriv1','Foto del interior de la caja destapada',{enc:'Toda la caja abierta: conectores, cables y si hay agua, humedad o tierra.'}],['deriv2','Foto de la caja cerrada y sellada',{enc:'Tapa, prensacables y sellado: que no pueda entrar agua.'}]], sellado:true},
+  {k:'bal', sinNA:true, t:'Balanza estable y cero', crit:'Etiqueta Estable encendida, sin alerta CELDA DESCONECTADA, cero correcto. El peso reacciona a una carga y vuelve a Estable.', fotos:[['cab','Foto de la pantalla de la tablet con el peso (parte de arriba)']]},
+  {k:'fant', t:'Neto de descarga en vacío', crit:'Con el destino MANTENIMIENTO elegido en la tablet y la tolva parada y vacía, abrí el tubo como si fuera una descarga y cerralo: el neto tiene que quedar en 0 kg (ideal: 0 a 20 kg; aceptable: menos de 40 kg).', fotos:[], video:'vfant', videoTxt:'Video: abrí y cerrá el tubo con la tablet a la vista', kg:true, quedo:false,
+    videoFin:{video:'vfantq', txtAntes:'Video ANTES de arreglar: abrí y cerrá el tubo; se ve cuánto cambia el neto', txt:'Video DESPUÉS de arreglar: abrí y cerrá el tubo; el neto casi no cambia'}},
   {k:'cam', opcional:true, sinNA:true, quedo:false, t:'Cámara (opcional)', crit:'Opcional. Con la tolva parada y el tubo abierto, la salida del tubo se ve bien en la pestaña CAMARA. Si el equipo no tiene cámara, marcá No tiene cámara. Si no la revisaste, dejalo sin marcar.',
     fotos:[['cam','Foto de la pestaña CAMARA con el tubo abierto',{enc:'Que se vea la salida del tubo en la pantalla.'}]], ops:[['OK','Funciona bien'],['FALLA','Con falla'],['NO_TIENE','No tiene cámara']]},
+  {k:'otras', sinRes:true, otras:true, t:'Otras fallas detectadas (opcional)', crit:'Opcional. Si encontraste otra falla que no entra en los puntos anteriores, describila y agregá las fotos que quieras. Por ejemplo: cable azul de celdas en mal estado.', fotos:[]},
   {k:'fin', sinRes:true, t:'Cómo quedó', crit:'Al terminar, con todo cerrado y enchufado.', fotos:[['fintolva','Foto de la caja Corvus instalada al terminar, de frente',{enc:'El mismo encuadre que la foto de frente de la llegada.'}]]},
 ];
 const itemsDe = tipo => ITEMS.filter(it => !it.tipo || it.tipo === tipo);
@@ -417,6 +418,7 @@ function itemHTML(f, it, n){
     h += `<div class="estlbl">${it.opcional ? '¿Cómo la encontraste? (opcional)' : '¿Cómo lo encontraste?'}</div><div class="pills" data-item="${it.k}">${ops.map(([v, l]) => `<button data-v="${v}" aria-pressed="${r === v}">${l}</button>`).join('')}</div>`;
     if(r === 'FALLA' && !it.opcional) h += '<p class="hint warn">Lo tenés que dejar andando: arreglalo, sacá la foto de cómo quedó y contá en Observaciones qué hiciste.</p>';
   }
+  if(it.otras) h += `<div class="field"><label>Qué otras fallas encontraste</label><textarea data-f="otrasFallas" placeholder="Ej.: cable azul de celdas en mal estado">${esc(f.otrasFallas || '')}</textarea></div>`;
   if(it.k === 'cam'){
     h += `<div id="camPadron">${camPadronHTML(f)}</div>`;
     if(r === 'FALLA') h += '<p class="hint warn">Contá en Observaciones qué falla tiene la cámara.</p>';
@@ -480,7 +482,7 @@ function itemHTML(f, it, n){
       <span><span>Foto adicional</span><br><span class="ps">${fechaCorta(c.hora)} · ${c.kb} KB · tocar para repetir</span></span></button>
       ${f.enviadas && f.enviadas[k] ? '' : `<button class="textbtn" data-quitar="${k}">Quitar</button>`}</div>`;
   });
-  h += `<button class="textbtn" style="padding:4px 0" data-extra="${it.k}">+ Agregar otra foto</button>`;
+  h += `<button class="textbtn" style="padding:4px 0" data-extra="${it.k}">${it.otras ? '+ Agregar una foto' : '+ Agregar otra foto'}</button>`;
   return h + '</div>';
 }
 
@@ -750,6 +752,8 @@ function nuevaExtra(item){ const ns = extrasDe(item).map(k => Number(k.split('x'
 function quitarExtra(k){ const cap = Object.assign({}, S.form.cap); Reflect.deleteProperty(cap, k); S.form.cap = cap; render(); guardarBorrador(); }
 
 /* ---------- Guardar ---------- */
+// Observaciones que se envían: las del técnico y, si las cargó, las otras fallas detectadas.
+const obsEnvio = f => [(f.obs || '').trim(), (f.otrasFallas || '').trim() && 'Otras fallas detectadas: ' + f.otrasFallas.trim()].filter(Boolean).join('\n');
 function clavesEsperadas(){
   const f = S.form, ks = [];
   if(v2(f) || f.cap.info) ks.push('info');
@@ -785,7 +789,7 @@ async function guardarCaso(){
   const nuevos = archivos.filter(a => claves.includes(a.clave) && f.enviadas[a.clave] !== a.c.hora);
   const checklist = {id:f.id, tipo:f.tipo, bth:f.bth, inicio:f.inicio, gps:f.gps, r:Object.fromEntries(itemsDe(f.tipo).map(it => [it.k, f.r[it.k] || ''])),
     sellado:f.sellado || '', conecMovia:f.conecMovia || '', adulterado:f.adulterado || '', adultDesc:f.adulterado === 'SI' ? (f.adultDesc || '') : '', polaridad:f.polaridad || '', pines:f.pines || '', pulsador:f.pulsador || '', noVerif:itemsDe(f.tipo).filter(it => !it.na && f.r[it.k] === 'NA').map(it => it.t + ': ' + (f['nv_' + it.k] || '').trim()).join('\n'), limpia:f.limpia || '', cjsell:f.cjsell || '', tension:medidaNum(f.tension) ?? '', sensAuto:f.sensAuto || '', sensFirme:f.sensFirme || '', sensLuz:f.sensLuz || '', sensDist:medidaNum(f.sensDist) ?? '', kgFantasma:f.kgFantasma ?? '',
-    tensionFin:f.r.alim === 'FALLA' ? medidaNum(f.tensionFin) ?? '' : '', sensDistFin:f.r.sens === 'FALLA' ? medidaNum(f.sensDistFin) ?? '' : '', kgFantasmaFin:f.r.fant === 'FALLA' ? f.kgFantasmaFin ?? '' : '', hora:horaPrueba(f), repuestos:f.repuestos, obs:f.obs || '', recibe:f.recibe || '',
+    tensionFin:f.r.alim === 'FALLA' ? medidaNum(f.tensionFin) ?? '' : '', sensDistFin:f.r.sens === 'FALLA' ? medidaNum(f.sensDistFin) ?? '' : '', kgFantasmaFin:f.r.fant === 'FALLA' ? f.kgFantasmaFin ?? '' : '', hora:horaPrueba(f), repuestos:f.repuestos, obs:obsEnvio(f), recibe:f.recibe || '',
     claves, parcial, faltantes: falta};
   let m = S.mios.find(x => x.id === f.id);
   if(!m){ m = {id:f.id, bth:f.bth, inicio:f.inicio, subidas:[]}; S.mios.push(m); }
@@ -866,6 +870,7 @@ function soporteHTML(){
       const tg = it.sinRes ? '' : it.opcional ? (v === 'OK' ? '<span class="tag ok">Bien</span>' : v === 'FALLA' ? '<span class="tag bad">Con falla</span>' : v === 'NO_TIENE' ? '<span class="tag">No tiene cámara</span>' : '<span class="tag">Sin revisar (opcional)</span>')
         : v === 'OK' ? '<span class="tag ok">Bien al llegar</span>' : v === 'FALLA' ? '<span class="tag bad">Con falla al llegar</span>' : v === 'NA' ? `<span class="tag ${it.na ? 'bad' : 'warn'}">${it.na ? 'Sin verificar: el cliente no tenía el tractor' : 'No verificado'}</span>` : '<span class="tag warn">sin responder</span>';
       const arch = sel.archivos.filter(a => a.item === it.k); arch.forEach(a => usados.add(a.fileId));
+      if(it.otras && !arch.length) return;
       const filas = (DATOS[it.k] || []).slice();
       if(motivos[it.k]) filas.push(['Motivo', esc(motivos[it.k])]);
       h += `<div class="sopitem ${v === 'FALLA' || (it.k === 'lleg' && sel.ADULTERADO === 'SI') || (it.opcional && camDistinta) ? 'mal' : v === 'NA' && !it.opcional ? 'nv' : ''}"><div class="sih"><span>${n + 1}. ${it.t}</span>${tg}</div>
@@ -931,7 +936,7 @@ function formAInforme(f){
     TIPO_TRABAJO: f.tipo || 'PREVENTIVO', BTH: f.bth || '', INICIO: f.inicio || '',
     TIPO_TOLVA: f.bthInfo && typeof f.bthInfo === 'object' ? (f.bthInfo.tolva || '') : '',
     TECNICO: S.sesion ? S.sesion.usuario : '', TECNICO_NOMBRE: S.sesion ? (S.sesion.nombre || S.sesion.usuario) : '',
-    ESTADO: 'PRELIMINAR', REPUESTOS: (f.repuestos || []).join(', '), OBS: f.obs || '', RECIBE: f.recibe || '',
+    ESTADO: 'PRELIMINAR', REPUESTOS: (f.repuestos || []).join(', '), OBS: obsEnvio(f), RECIBE: f.recibe || '',
     ADULTERADO: f.adulterado || '', DETALLE_ADULTERADO: f.adulterado === 'SI' ? (f.adultDesc || '') : '',
     POLARIDAD_OK: f.polaridad || '', TENSION_V: medidaNum(f.tension) ?? '', TENSION_V_FINAL: f.r.alim === 'FALLA' ? (medidaNum(f.tensionFin) ?? '') : '',
     PULSADOR_OK: f.pulsador || '', PINES_CELDAS_OK: f.pines || '', CONEC_KG_SE_MOVIAN: f.conecMovia || '',

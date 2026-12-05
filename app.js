@@ -345,7 +345,7 @@ function guardarBorrador(){ clearTimeout(borradorT); borradorT = setTimeout(() =
 function fotoHTML(f, it, [k, lbl, o = {}]){
   const c = f.cap[k];
   if(o.video) return `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${k}" data-item="${it.k}"><span class="thumb">video</span>
-    <span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Graba en baja resolución, sin audio'}</span></span></button></div>`;
+    <span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Grabalo o adjuntá uno del celular'}</span></span></button></div>`;
   return `<div class="field"><button class="cap ${c ? 'done' : ''}" data-foto="${k}" data-item="${it.k}">${c ? `<img src="data:${c.mime};base64,${c.b64}" alt="">` : '<span class="thumb">cámara</span>'}
     <span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir' : esc(o.enc || 'Abre la cámara trasera')}</span></span></button>
     ${o.ej ? `<button class="textbtn ejbtn" data-ej="${esc(o.ej)}" data-ejt="${esc(lbl)}">Ver ejemplo de cómo tiene que salir</button>` : ''}</div>`;
@@ -455,7 +455,7 @@ function itemHTML(f, it, n){
     const c = f.cap[it.video];
     const txt = it.antes && f[it.antes.campo] === 'SI' ? it.antes.txtDespues : it.videoFin && r === 'FALLA' ? it.videoFin.txtAntes : (it.videoTxt || 'Video de hasta ' + VIDEO_MAX_SEG + ' s');
     h += `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${it.video}" data-item="${it.k}"><span class="thumb">video</span>
-      <span><span>${txt} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Graba en baja resolución, sin audio'}</span></span></button>
+      <span><span>${txt} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Grabalo o adjuntá uno del celular'}</span></span></button>
       ${it.instructivo ? `<a class="wa" target="_blank" rel="noopener" href="${esc(it.instructivo)}">Ver el video de cómo se hace</a>` : ''}
       ${CFG.WHATSAPP_SOPORTE ? `<a class="wa" target="_blank" rel="noopener" href="https://wa.me/${esc(CFG.WHATSAPP_SOPORTE)}?text=${encodeURIComponent('Video preventivo ' + f.id + ' B-T-H-' + (f.bth || ''))}">Si el video no sube, mandalo por WhatsApp a Soporte</a>` : ''}</div>`;
   }
@@ -635,17 +635,38 @@ async function tomarFoto(clave, item){
 /* ---------- Video ---------- */
 let VIDEO_MAX_SEG = 60;
 const blobAB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
-async function videoDeArchivo(clave, item){
+// Formatos que acepta el servidor (guardarArchivo_).
+const VIDEO_MIMES = ['video/webm', 'video/mp4', 'video/quicktime'];
+// Video desde un archivo. Con capture abre directo la cámara del celular; sin capture deja elegir uno ya grabado.
+async function videoDeArchivo(clave, item, capture = 'environment'){
   const f = S.form;
-  const file = await elegirArchivo('video/*', 'environment');
+  const file = await elegirArchivo('video/*', capture);
   if(!file) return;
   if(!file.size){ alert('El video quedó vacío. Grabalo de nuevo.'); return; }
-  if(file.size > 25 * 1024 * 1024){ alert('El video pesa ' + (file.size / 1048576).toFixed(0) + ' MB. Grabá uno más corto (10 a 15 s).'); return; }
+  if(file.size > 25 * 1024 * 1024){ alert('El video pesa ' + (file.size / 1048576).toFixed(0) + ' MB y el máximo es 25 MB. Recortalo o grabá uno más corto (10 a 15 s).'); return; }
+  const mime = file.type || 'video/mp4';
+  if(VIDEO_MIMES.indexOf(mime) < 0){ alert('Ese video no se puede subir (formato ' + mime + '). Grabalo desde la app.'); return; }
   const b64 = await blobAB64(file).catch(() => '');
   if(!b64){ alert('No se pudo leer el video. Grabalo de nuevo.'); return; }
   if(S.form !== f) return;
-  f.cap[clave] = {tipo:'video', mime: file.type || 'video/mp4', b64, kb: kbDe(b64), hora: ahora(), item};
+  f.cap[clave] = {tipo:'video', mime, b64, kb: kbDe(b64), hora: ahora(), item};
   render(); guardarBorrador();
+}
+// Al tocar un video: grabarlo con la app o adjuntar uno que ya está en el celular.
+// El selector de archivos se abre dentro del mismo toque: iPhone no lo abre fuera de un gesto.
+function elegirVideo(clave, item){
+  const ov = document.createElement('div'); ov.className = 'elegirvid';
+  ov.innerHTML = '<div class="caja"><button class="btn-main" data-op="grabar">Grabar video</button>' +
+    '<button class="btn-main sec" data-op="adjuntar">Adjuntar un video del celular</button>' +
+    '<button class="textbtn" data-op="cancelar">Cancelar</button></div>';
+  document.body.appendChild(ov);
+  ov.onclick = ev => {
+    const b = ev.target.closest('[data-op]');
+    if(!b && ev.target !== ov) return;
+    ov.remove();
+    if(b && b.dataset.op === 'grabar') grabarVideo(clave, item);
+    else if(b && b.dataset.op === 'adjuntar') videoDeArchivo(clave, item, null);
+  };
 }
 function sinCamaraApp(){
   S.sinCamara = true;
@@ -712,7 +733,7 @@ function iniciarFirma(){
 function videoHTML(f, it, clave, txt){
   const c = f.cap[clave];
   return `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${clave}" data-item="${it.k}"><span class="thumb">video</span>
-    <span><span>${txt} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Graba en baja resolución, sin audio'}</span></span></button></div>`;
+    <span><span>${txt} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Grabalo o adjuntá uno del celular'}</span></span></button></div>`;
 }
 
 /* ---------- Fotos adicionales ---------- */
@@ -1054,7 +1075,7 @@ function bind(){
     render(); guardarBorrador(); }));
   $$('[data-foto]').forEach(b => b.onclick = () => tomarFoto(b.dataset.foto, b.dataset.item));
   $$('[data-ej]').forEach(b => b.onclick = ev => { ev.preventDefault(); verEjemplo(b.dataset.ej, b.dataset.ejt); });
-  $$('[data-video]').forEach(b => b.onclick = () => grabarVideo(b.dataset.video, b.dataset.item));
+  $$('[data-video]').forEach(b => b.onclick = () => elegirVideo(b.dataset.video, b.dataset.item));
   $$('[data-rep]').forEach(i => i.onchange = () => {
     const s = new Set(S.form.repuestos); i.checked ? s.add(i.dataset.rep) : s.delete(i.dataset.rep);
     S.form.repuestos = REPUESTOS.filter(x => s.has(x)); refrescarProgreso();

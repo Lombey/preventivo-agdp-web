@@ -98,12 +98,17 @@ const REPUESTOS = ['Cargador','Sensor','Cable de alimentación','Cable de celdas
 const S = {
   sesion: leerJSON('sesion'), pant: 'lista', form: null, err: [], loginErr: '', cargando: false,
   red: navigator.onLine, mios: leerJSON('mios') || [], casos: leerJSON('casos') || [], pendientes: 0, pendKb: 0, colaError: '',
+  subidaProg: null, procClave: null, iosBannerOculto: !!leerJSON('iosBannerOculto'),
   sop: {lista: [], sel: null, error: '', cargando: false, vistos: {}, imprimiendo: false},
 };
 
+/* ---------- Entorno ---------- */
+const esIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const esStandalone = () => !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+
 /* ---------- Utilidades ---------- */
 function leerJSON(k){ try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } }
-function guardarJSON(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
+function guardarJSON(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -114,21 +119,115 @@ const horaPrueba = f => { const it = ITEMS.find(x => x.prueba), c = it && f.cap[
 const fechaCorta = iso => { if(!iso) return '—'; const d = new Date(iso); return isNaN(d) ? esc(String(iso)) : d.toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); };
 // Día del trabajo para que Soporte filtre en AGDP Web. La hora de la foto no sirve: el técnico la saca a destiempo.
 const diaCorto = iso => { const d = new Date(iso); return !iso || isNaN(d) ? '—' : d.toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit', timeZone:'America/Argentina/Buenos_Aires'}); };
-const kbDe = b64 => Math.round(b64.length * 3 / 4 / 1024);
+const kbDe = b64 => Math.max(1, Math.round(b64.length * 3 / 4 / 1024));
 const nuevoId = () => 'pv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-
-/* ---------- IndexedDB: cola de envíos y borrador ---------- */
-const dbP = new Promise((res, rej) => {
-  const r = indexedDB.open('preventivo', 1);
-  r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('cola', {keyPath:'k', autoIncrement:true}); d.createObjectStore('kv'); };
-  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+const b64ABlob = (b64, mime = 'application/octet-stream') => {
+  const bin = atob(b64), len = bin.length, u8 = new Uint8Array(len);
+  for(let i = 0; i < len; i++) u8[i] = bin.charCodeAt(i);
+  return new Blob([u8], {type: mime});
+};
+const blobAB64 = blob => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(String(r.result).split(',')[1] || '');
+  r.onerror = () => {
+    const err = new Error((r.error && r.error.message) || 'No se pudo leer el archivo del celular.');
+    err.lectura = true;
+    rej(err);
+  };
+  r.readAsDataURL(blob);
 });
-async function idb(store, mode, fn){
-  const d = await dbP;
-  return new Promise((res, rej) => {
-    const t = d.transaction(store, mode); const req = fn(t.objectStore(store));
-    t.oncomplete = () => res(req ? req.result : undefined); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+
+/* ---------- Modales propios (sin alert/confirm nativos) ---------- */
+function mostrarAviso(msg, txtOk = 'Entendido'){
+  return new Promise(res => {
+    const ov = document.createElement('div'); ov.className = 'modalov';
+    ov.innerHTML = `<div class="modalcaja" role="alertdialog" aria-modal="true"><div class="modaltxt">${esc(msg)}</div><div class="modalbtns"><button class="btn ok" data-modal="ok">${esc(txtOk)}</button></div></div>`;
+    const cerrar = () => { ov.remove(); res(); };
+    ov.onclick = ev => { if(ev.target === ov || ev.target.closest('[data-modal="ok"]')) cerrar(); };
+    document.body.appendChild(ov);
+    const b = ov.querySelector('[data-modal="ok"]'); if(b) b.focus();
   });
+}
+function pedirConfirm(msg, txtOk = 'Confirmar', txtCancel = 'Cancelar'){
+  return new Promise(res => {
+    const ov = document.createElement('div'); ov.className = 'modalov';
+    ov.innerHTML = `<div class="modalcaja" role="dialog" aria-modal="true"><div class="modaltxt">${esc(msg)}</div><div class="modalbtns"><button class="btn sec2" data-modal="cancel">${esc(txtCancel)}</button><button class="btn ok" data-modal="ok">${esc(txtOk)}</button></div></div>`;
+    const cerrar = v => { ov.remove(); res(v); };
+    ov.onclick = ev => {
+      if(ev.target === ov || ev.target.closest('[data-modal="cancel"]')) cerrar(false);
+      else if(ev.target.closest('[data-modal="ok"]')) cerrar(true);
+    };
+    document.body.appendChild(ov);
+    const b = ov.querySelector('[data-modal="ok"]'); if(b) b.focus();
+  });
+}
+
+/* ---------- IndexedDB: cola de envíos, borrador y blobs ---------- */
+let dbInst = null, dbAbriendo = null;
+function abrirDB(){
+  if(dbInst) return Promise.resolve(dbInst);
+  if(dbAbriendo) return dbAbriendo;
+  dbAbriendo = new Promise((res, rej) => {
+    const r = indexedDB.open('preventivo', 2);
+    let blockTimer = null, settled = false;
+    const limpiar = () => { if(blockTimer){ clearTimeout(blockTimer); blockTimer = null; } };
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if(!d.objectStoreNames.contains('cola')) d.createObjectStore('cola', {keyPath:'k', autoIncrement:true});
+      if(!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+      if(!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs');
+    };
+    r.onsuccess = () => {
+      limpiar();
+      const d = r.result;
+      if(settled){ d.close(); return; }
+      settled = true;
+      dbInst = d; dbAbriendo = null;
+      d.onclose = () => { if(dbInst === d) dbInst = null; };
+      d.onversionchange = () => { d.close(); if(dbInst === d) dbInst = null; };
+      res(d);
+    };
+    r.onerror = () => {
+      limpiar();
+      if(settled) return;
+      settled = true;
+      dbAbriendo = null; rej(r.error);
+    };
+    r.onblocked = () => {
+      if(settled || blockTimer) return;
+      blockTimer = setTimeout(() => {
+        blockTimer = null;
+        if(settled) return;
+        settled = true;
+        dbAbriendo = null;
+        rej(new Error('Cerrá otras pestañas abiertas de la app para continuar.'));
+      }, 5000);
+    };
+  });
+  return dbAbriendo;
+}
+async function idb(store, mode, fn){
+  const run = async () => {
+    const d = await abrirDB();
+    return new Promise((res, rej) => {
+      let t, req;
+      try{ t = d.transaction(store, mode); req = fn(t.objectStore(store)); }
+      catch(e){ return rej(e); }
+      t.oncomplete = () => res(req ? req.result : undefined);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error || new Error('Transacción cancelada'));
+    });
+  };
+  try{ return await run(); }
+  catch(e){
+    const msg = String(e && e.message || '');
+    if(e && (e.name === 'InvalidStateError' || e.name === 'UnknownError' || /closing|closed|connection.*lost/i.test(msg))){
+      try{ if(dbInst) dbInst.close(); }catch(_){}
+      dbInst = null;
+      return await run();
+    }
+    throw e;
+  }
 }
 const colaTodos = () => idb('cola', 'readonly', s => s.getAll());
 const colaAgregar = item => idb('cola', 'readwrite', s => s.add(item));
@@ -137,6 +236,98 @@ const colaActualizar = item => idb('cola', 'readwrite', s => s.put(item));
 const kvLeer = k => idb('kv', 'readonly', s => s.get(k));
 const kvGuardar = (k, v) => idb('kv', 'readwrite', s => s.put(v, k));
 const kvBorrar = k => idb('kv', 'readwrite', s => s.delete(k));
+const blobKeyDe = (id, clave) => id + '/' + clave + '/' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+async function blobGuardar(k, blob){
+  try{
+    return await idb('blobs', 'readwrite', s => s.put(blob, k));
+  }catch(e){
+    if(e && e.name === 'QuotaExceededError') throw e;
+    if(blob && typeof blob.arrayBuffer === 'function'){
+      let buf;
+      try{ buf = await blob.arrayBuffer(); }
+      catch(e2){
+        const err = new Error('No se pudo leer el archivo del celular (' + (e2 && e2.name || e && e.name || 'error') + ').');
+        err.lectura = true;
+        throw err;
+      }
+      const copia = new Blob([buf], {type: blob.type || 'application/octet-stream'});
+      return await idb('blobs', 'readwrite', s => s.put(copia, k));
+    }
+    throw e;
+  }
+}
+const blobLeer = k => idb('blobs', 'readonly', s => s.get(k));
+const blobBorrar = k => idb('blobs', 'readwrite', s => s.delete(k));
+async function blobKeysEnUso(casoId, ignorarFormVivo){
+  const usados = new Set();
+  const cola = await colaTodos().catch(() => null);
+  if(!cola) return null;
+  cola.forEach(x => { if(x && x.blobKey) usados.add(x.blobKey); });
+  if(casoId){
+    if(!ignorarFormVivo && S.form && S.form.id === casoId && S.form.cap){
+      Object.values(S.form.cap).forEach(c => { if(c && c.blobKey) usados.add(c.blobKey); });
+    }
+    const ERR = Symbol('kvErr');
+    const caso = await kvLeer('caso:' + casoId).catch(() => ERR);
+    if(caso === ERR) return null;
+    if(caso && caso.cap){
+      Object.values(caso.cap).forEach(c => { if(c && c.blobKey) usados.add(c.blobKey); });
+    }
+  }
+  return usados;
+}
+async function borrarBlobSiLibre(blobKey, casoId){
+  if(!blobKey) return;
+  const usados = await blobKeysEnUso(casoId, false);
+  if(!usados || usados.has(blobKey)) return;
+  await blobBorrar(blobKey).catch(() => {});
+}
+async function borrarBlobsSiLibres(keys, casoId, ignorarFormVivo){
+  const lista = [...new Set((keys || []).filter(Boolean))];
+  if(!lista.length) return;
+  const usados = await blobKeysEnUso(casoId, ignorarFormVivo);
+  if(!usados) return;
+  const libres = lista.filter(k => !usados.has(k));
+  if(!libres.length) return;
+  await idb('blobs', 'readwrite', st => { libres.forEach(k => st.delete(k)); }).catch(() => {});
+}
+
+/* ---------- Previews en memoria (ObjectURLs livianos) ---------- */
+const previewUrls = new Map();
+function setPreviewUrl(blobKey, blob){
+  if(!blobKey || !blob) return '';
+  const prev = previewUrls.get(blobKey);
+  if(prev) URL.revokeObjectURL(prev);
+  const u = URL.createObjectURL(blob);
+  previewUrls.set(blobKey, u);
+  return u;
+}
+function liberarPreviewKey(blobKey){
+  const prev = previewUrls.get(blobKey);
+  if(prev){ URL.revokeObjectURL(prev); previewUrls.delete(blobKey); }
+}
+function liberarPreviews(){
+  previewUrls.forEach(u => URL.revokeObjectURL(u));
+  previewUrls.clear();
+}
+async function cargarPreviewsCaso(f){
+  liberarPreviews();
+  if(!f || !f.cap) return;
+  const entradas = Object.entries(f.cap).filter(([, c]) => c && c.tipo === 'foto' && c.blobKey);
+  await Promise.all(entradas.map(async ([, c]) => {
+    const b = await blobLeer(c.blobKey).catch(() => null);
+    if(b && S.form === f) setPreviewUrl(c.blobKey, b);
+  }));
+}
+function fotoSrcDe(c){
+  if(!c) return '';
+  if(c.blobKey){
+    const u = previewUrls.get(c.blobKey);
+    if(u) return u;
+  }
+  if(c.b64) return `data:${c.mime};base64,${c.b64}`;
+  return '';
+}
 
 /* ---------- Servidor ---------- */
 async function api(accion, datos, ms){
@@ -151,19 +342,146 @@ async function api(accion, datos, ms){
   let j;
   try{ j = await r.json(); }
   catch(e){ const x = new Error('El servidor respondió con un error' + (r.status !== 200 ? ' (HTTP ' + r.status + ')' : '') + '. Se reintenta solo.'); x.servidor = true; throw x; }
-  if(!j.ok){ const e = new Error(j.error || 'Error del servidor.'); e.servidor = true; e.sesionVencida = j.sesionVencida; throw e; }
+  if(!j.ok){ const e = new Error(j.error || 'Error del servidor.'); e.servidor = true; e.sesionVencida = j.sesionVencida; e.reiniciarSubida = j.reiniciarSubida; throw e; }
   return j;
 }
 
 /* ---------- Cola ---------- */
+const CHUNK_UMBRAL = 3 * 1024 * 1024;
+const CHUNK_GRAN = 256 * 1024; // 256 KiB (múltiplo requerido por Drive resumable)
+const CHUNK_MIN = 256 * 1024;  // 256 KiB
+const CHUNK_MAX = 2 * 1024 * 1024; // 2 MiB
+const CHUNK_INIT = 1024 * 1024; // 1 MiB
 let procesando = false;
+function pintarSyncbar(){
+  const sb = $('#syncbar');
+  if(sb){ sb.outerHTML = syncbarHTML(); const b = $('#syncbar [data-act]'); if(b) b.onclick = ev => { ev.preventDefault(); accion(b.dataset.act); }; }
+}
 async function contarCola(){
   const xs = await colaTodos();
   S.pendientes = xs.length; S.pendKb = xs.reduce((a, x) => a + (x.kb || 1), 0);
-  const sb = $('#syncbar'); if(sb){ sb.outerHTML = syncbarHTML(); const b = $('#syncbar [data-act]'); if(b) b.onclick = ev => { ev.preventDefault(); accion(b.dataset.act); }; }
+  pintarSyncbar();
 }
 // Espera tras un error del servidor: 30 s, 1, 2, 4… minutos, hasta 30 min. Evita resubir un video entero cada 30 s.
 const esperaTrasError = n => Math.min(30 * 60000, 30000 * Math.pow(2, Math.max(0, n - 1)));
+const ajustarChunkBytes = n => {
+  const v = Math.floor((Number(n) || CHUNK_INIT) / CHUNK_GRAN) * CHUNK_GRAN;
+  return Math.max(CHUNK_MIN, Math.min(CHUNK_MAX, v || CHUNK_MIN));
+};
+const colaActualizarSeguro = item => colaActualizar(item).catch(e => {
+  console.warn('No se pudo actualizar progreso en cola:', e);
+});
+async function subirArchivoChunked(item, blob){
+  const total = blob.size;
+  const metaChunk = {
+    id: item.payload.id, clave: item.payload.clave, item: item.payload.item,
+    tipo: item.payload.tipo, mime: item.payload.mime, capturado: item.payload.capturado,
+  };
+  let chunkBytes = ajustarChunkBytes(item.chunkBytes || CHUNK_INIT);
+  let offset = Math.max(0, Number(item.offset) || 0);
+  let reinicios = 0, sinAvance = 0;
+  if(item.necesitaConsulta && item.sesionSubida){
+    S.subidaProg = Math.min(99, Math.round(100 * offset / total));
+    pintarSyncbar();
+    try{
+      const rc = await api('archivoChunk', {chunk: Object.assign({}, metaChunk, {
+        total, sesionSubida: item.sesionSubida, consultar: true
+      })}, 30000);
+      if(rc.completo){ S.subidaProg = 100; pintarSyncbar(); return rc; }
+      if(rc.recibido !== undefined){
+        offset = Math.max(0, Number(rc.recibido) || 0);
+        item.offset = offset;
+      }
+      if(rc.sesionSubida) item.sesionSubida = rc.sesionSubida;
+      item.necesitaConsulta = false;
+      await colaActualizarSeguro(item);
+    }catch(e){
+      if(e && e.reiniciarSubida){
+        reinicios++;
+        offset = 0; item.offset = 0; item.sesionSubida = null; item.necesitaConsulta = false;
+        await colaActualizarSeguro(item);
+      } else if(e && e.name === 'AbortError'){
+        item.chunkBytes = Math.max(CHUNK_MIN, Math.floor(chunkBytes / 2 / CHUNK_GRAN) * CHUNK_GRAN || CHUNK_MIN);
+        item.intentos = (item.intentos || 0) + 1;
+        item.proximo = Date.now() + esperaTrasError(item.intentos);
+        item.error = 'Señal lenta: se achica el bloque y reintenta solo.';
+        await colaActualizarSeguro(item);
+        e.timeout = true;
+        throw e;
+      } else {
+        throw e;
+      }
+    }
+  }
+  while(offset < total){
+    let tam = Math.min(chunkBytes, total - offset);
+    if(offset + tam < total){
+      tam = Math.max(CHUNK_GRAN, Math.floor(tam / CHUNK_GRAN) * CHUNK_GRAN);
+      if(offset + tam > total) tam = total - offset;
+    }
+    const fin = offset + tam;
+    const ms = Math.max(45000, 30000 + Math.round(tam / 1024) * 45);
+    const slice = blob.slice(offset, fin);
+    const datos = await blobAB64(slice);
+    S.subidaProg = Math.min(99, Math.round(100 * offset / total));
+    pintarSyncbar();
+    try{
+      const r = await api('archivoChunk', {chunk: Object.assign({}, metaChunk, {
+        total, offset, datos, sesionSubida: item.sesionSubida || ''
+      })}, ms);
+      if(r.completo){ S.subidaProg = 100; pintarSyncbar(); return r; }
+      const recibido = r.recibido !== undefined ? Number(r.recibido) : fin;
+      if(recibido <= offset){
+        sinAvance++;
+        offset = Math.max(0, recibido);
+        item.offset = offset;
+        item.sesionSubida = r.sesionSubida || item.sesionSubida || '';
+        item.necesitaConsulta = false;
+        await colaActualizarSeguro(item);
+        if(sinAvance >= 2){
+          const err = new Error('La subida no pudo avanzar; se reintenta después.');
+          err.servidor = true;
+          throw err;
+        }
+        continue;
+      }
+      sinAvance = 0;
+      chunkBytes = ajustarChunkBytes(chunkBytes * 2);
+      offset = recibido;
+      item.offset = offset;
+      item.sesionSubida = r.sesionSubida || item.sesionSubida || '';
+      item.chunkBytes = chunkBytes;
+      item.necesitaConsulta = false;
+      await colaActualizarSeguro(item);
+    }catch(e){
+      if(e && e.name === 'AbortError'){
+        item.chunkBytes = Math.max(CHUNK_MIN, Math.floor(chunkBytes / 2 / CHUNK_GRAN) * CHUNK_GRAN || CHUNK_MIN);
+        item.necesitaConsulta = !!item.sesionSubida;
+        item.intentos = (item.intentos || 0) + 1;
+        item.proximo = Date.now() + esperaTrasError(item.intentos);
+        item.error = 'Señal lenta: se achica el bloque y reintenta solo.';
+        await colaActualizarSeguro(item);
+        e.timeout = true;
+        throw e;
+      }
+      if(e && e.reiniciarSubida && reinicios < 1){
+        reinicios++; sinAvance = 0;
+        offset = 0; item.offset = 0; item.sesionSubida = null; item.necesitaConsulta = false;
+        await colaActualizarSeguro(item);
+        continue;
+      }
+      if(e && e.reiniciarSubida){
+        offset = 0; item.offset = 0; item.sesionSubida = null; item.necesitaConsulta = false;
+        await colaActualizarSeguro(item);
+      } else if(!e.servidor && !e.timeout && item.sesionSubida){
+        item.necesitaConsulta = true;
+        await colaActualizarSeguro(item);
+      }
+      throw e;
+    }
+  }
+  return {ok: true, completo: true};
+}
 async function procesarCola(forzar){
   if(procesando || guardando || !S.sesion || S.sesion.rol !== 'TECNICO') return;
   procesando = true;
@@ -171,26 +489,79 @@ async function procesarCola(forzar){
   try{
     for(const item of await colaTodos()){
       if(trabados.has(item.id)) continue;
-      if(!forzar && item.proximo && item.proximo > Date.now()){ if(item.tipo === 'checklist') trabados.add(item.id); continue; }
+      if(!forzar && item.proximo && item.proximo > Date.now()){ trabados.add(item.id); continue; }
       try{
-        const ms = 60000 + (item.kb || 1) * 20; // 1 min más 20 s por MB
-        const r = item.tipo === 'checklist' ? await api('checklist', {checklist: item.payload}, ms) : item.tipo === 'nota' ? await api('nota', item.payload, ms) : await api('archivo', {archivo: item.payload}, ms);
-        await colaBorrar(item.k);
+        let r;
+        if(item.tipo === 'checklist'){
+          r = await api('checklist', {checklist: item.payload}, 60000 + (item.kb || 1) * 20);
+        } else if(item.tipo === 'nota'){
+          r = await api('nota', item.payload, 60000 + (item.kb || 1) * 20);
+        } else {
+          let blob = item.blob || null;
+          if(!blob && item.blobKey) blob = await blobLeer(item.blobKey).catch(() => null);
+          // Cola legacy (versión anterior): si quedó trabado un video grande en Base64 (ej. 16.9 MB), migrarlo a Blob y subirlo en bloques.
+          if(!blob && item.payload && item.payload.datos && (item.payload.datos.length * 3 / 4) > CHUNK_UMBRAL){
+            try{ blob = b64ABlob(item.payload.datos, item.payload.mime || 'video/mp4'); }
+            catch(e){ const err = new Error('No se pudo leer el archivo pendiente en la cola.'); err.lectura = true; throw err; }
+            const bk = blobKeyDe(item.id, item.payload.clave || 'arch');
+            await blobGuardar(bk, blob).then(async () => {
+              item.blobKey = bk; item.bytes = blob.size;
+              item.chunkBytes = item.chunkBytes || CHUNK_INIT;
+              const pl = Object.assign({}, item.payload); delete pl.datos; item.payload = pl;
+              await colaActualizarSeguro(item);
+            }).catch(() => {});
+          }
+          if(blob && blob.size > CHUNK_UMBRAL){
+            r = await subirArchivoChunked(item, blob);
+          } else {
+            const datos = (item.payload && item.payload.datos) || (blob ? await blobAB64(blob) : '');
+            if(!datos){ const x = new Error(item.blobKey ? 'Falta el archivo en este celular.' : 'Archivo vacío en la cola.'); x.servidor = true; throw x; }
+            const ms = 60000 + (item.kb || 1) * 20; // 1 min más 20 s por MB
+            r = await api('archivo', {archivo: Object.assign({}, item.payload, {datos})}, ms);
+          }
+        }
+        await colaBorrar(item.k).catch(e => { console.warn('No se pudo borrar ítem de cola:', e); });
+        if(item.blobKey) await borrarBlobSiLibre(item.blobKey, item.id);
         actualizarMio(item.id, m => {
           if(item.tipo === 'checklist'){ m.estado = r.estado || m.estado; m.bthValido = r.bthValido; }
           else if(item.tipo === 'archivo'){ m.subidas = [...new Set((m.subidas || []).concat(item.payload.clave))]; if(r.estado) m.estado = r.estado; }
         });
-        S.red = true; S.colaError = '';
+        S.red = true; S.colaError = ''; S.subidaProg = null;
       }catch(e){
-        if(e.sesionVencida){ S.colaError = 'La sesión venció: ingresá de nuevo para terminar de enviar.'; cerrarSesion(false); break; }
-        if(!e.servidor){ S.red = false; break; }        // sin conexión: se reintenta después
-        item.intentos = (item.intentos || 0) + 1; item.error = e.message; item.proximo = Date.now() + esperaTrasError(item.intentos); await colaActualizar(item);
-        if(item.tipo === 'checklist') trabados.add(item.id);
+        S.subidaProg = null;
+        if(e && e.sesionVencida){ S.colaError = 'La sesión venció: ingresá de nuevo para terminar de enviar.'; cerrarSesion(false); break; }
+        if(e && e.timeout){
+          S.colaError = item.error || 'Señal lenta: se achica el bloque y reintenta solo.';
+          trabados.add(item.id);
+          continue;
+        }
+        if(e && e.name === 'AbortError'){
+          item.intentos = (item.intentos || 0) + 1;
+          item.error = 'Señal lenta: se reintenta solo.';
+          item.proximo = Date.now() + esperaTrasError(item.intentos);
+          await colaActualizarSeguro(item);
+          trabados.add(item.id);
+          S.colaError = item.error;
+          continue;
+        }
+        if(e && e.lectura){
+          item.intentos = (item.intentos || 0) + 1;
+          item.error = e.message || 'No se pudo leer el archivo del celular.';
+          item.proximo = Date.now() + esperaTrasError(item.intentos);
+          await colaActualizarSeguro(item);
+          trabados.add(item.id);
+          S.colaError = 'Un envío falló: ' + item.error;
+          continue;
+        }
+        if(!e || !e.servidor){ S.red = false; break; }        // sin conexión: se reintenta después
+        item.intentos = (item.intentos || 0) + 1; item.error = e.message; item.proximo = Date.now() + esperaTrasError(item.intentos);
+        await colaActualizarSeguro(item);
+        trabados.add(item.id);
         S.colaError = 'Un envío falló: ' + e.message;
       }
       await contarCola();
     }
-  } finally { procesando = false; await contarCola(); if(S.pant === 'lista') render(); }
+  } finally { procesando = false; S.subidaProg = null; await contarCola(); if(S.pant === 'lista') render(); }
 }
 function actualizarMio(id, fn){ const m = S.mios.find(x => x.id === id); if(m){ fn(m); guardarJSON('mios', S.mios); } }
 async function refrescarMios(){
@@ -214,7 +585,18 @@ async function ingresar(){
   }catch(e){ S.loginErr = e.servidor ? e.message : 'Sin conexión: el ingreso necesita señal.'; }
   S.cargando = false; render();
 }
-function cerrarSesion(redibujar){ S.sesion = null; localStorage.removeItem('sesion'); S.pant = 'lista'; S.sop.sel = null; if(redibujar !== false) render(); }
+function cerrarSesion(redibujar){
+  if(S.form){
+    clearTimeout(borradorT);
+    const f = S.form;
+    kvGuardar('caso:' + f.id, f).catch(() => {});
+    resumenCaso();
+  }
+  S.sesion = null; try { localStorage.removeItem('sesion'); } catch(e){}
+  liberarPreviews(); liberarSopVistos();
+  S.pant = 'lista'; S.form = null; S.sop.sel = null;
+  if(redibujar !== false) render();
+}
 
 /* ---------- BTH ---------- */
 // El checklist se abre con un número de BTH bien formado. La búsqueda en el padrón es solo un aviso:
@@ -244,7 +626,7 @@ async function buscarBth(){
   f.bthInfo = 'buscando'; pintarBthEstado();
   let info;
   try{ const r = await api('bth', {bth:b}, BTH_ESPERA_MS); info = r.existe ? {tolva:r.tolva, cam:r.cam} : null; S.red = true; }
-  catch(e){ if(e.servidor){ info = undefined; alert(e.message); } else info = 'offline'; }
+  catch(e){ if(e.servidor){ info = undefined; await mostrarAviso(e.message); } else info = 'offline'; }
   if(seq !== bthSeq || S.form !== f || f.bth !== b) return; // el técnico cambió el número o salió del caso
   f.bthInfo = info; pintarBthEstado(); guardarBorrador();
 }
@@ -269,7 +651,8 @@ function appbar(titulo, volver){
 function syncbarHTML(){
   if(!S.pendientes) return `<div class="syncbar" id="syncbar"><span>Todo enviado</span><span>${S.colaError ? esc(S.colaError) : ''}</span></div>`;
   const reintentar = S.colaError ? ' <button class="textbtn" style="padding:0" data-act="reintentar">Reintentar ahora</button>' : '';
-  return `<div class="syncbar" id="syncbar"><span><b>${S.pendientes}</b> envíos pendientes · ${(S.pendKb/1024).toFixed(1)} MB</span><span>${S.colaError ? esc(S.colaError) + reintentar : S.red ? 'enviando…' : 'esperando señal'}</span></div>`;
+  const prog = S.subidaProg !== null && S.subidaProg !== undefined ? `enviando… ${S.subidaProg}%` : 'enviando…';
+  return `<div class="syncbar" id="syncbar"><span><b>${S.pendientes}</b> envíos pendientes · ${(S.pendKb/1024).toFixed(1)} MB</span><span>${S.colaError ? esc(S.colaError) + reintentar : S.red ? prog : 'esperando señal'}</span></div>`;
 }
 const tag = e => `<span class="tag ${{'EN EL CELULAR':'warn','SIN GUARDAR':'warn',INCOMPLETO:'warn',RECIBIDO:'info',COMPLETO:'info',VALIDADO:'ok',OBSERVADO:'bad'}[e] || ''}">${esc(e)}</span>`;
 
@@ -288,6 +671,9 @@ function loginHTML(){
 /* ---------- Técnico: lista ---------- */
 function listaHTML(){
   let h = '';
+  if(esIOS() && !esStandalone() && !S.iosBannerOculto){
+    h += `<div class="iosbanner"><span>Instalá la app (Compartir → Agregar a inicio) para trabajar sin señal y no perder borradores.</span><button class="textbtn" data-act="cerrariosbanner" aria-label="Cerrar aviso">Cerrar</button></div>`;
+  }
   if(S.casos.length){
     h += `<div class="group"><span>Inconclusos: tocá para completar</span><span>${S.casos.length}</span></div>`;
     S.casos.slice().reverse().forEach(c => {
@@ -310,7 +696,15 @@ function listaHTML(){
 }
 
 /* ---------- Técnico: formulario ---------- */
+const gpsValido = g => /^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/.test(String(g || '').trim());
+function pintarMetaGps(){
+  if(!S.form) return;
+  const m = $('#metaGps'); if(m) m.textContent = S.form.gps || 'buscando…';
+  const b = $('[data-act="reintentargps"]');
+  if(b) b.style.display = S.form.gps && !gpsValido(S.form.gps) ? '' : 'none';
+}
 function nuevoForm(tipo){
+  liberarPreviews();
   S.form = {v: 2, id: nuevoId(), tipo, r:{}, cap:{}, repuestos:[], inicio: ahora(), gps: '', enviadas:{}};
   S.casos.push({id:S.form.id, tipo, bth:'', inicio:S.form.inicio, estado:'SIN GUARDAR', faltan:0});
   guardarJSON('casos', S.casos);
@@ -318,8 +712,11 @@ function nuevoForm(tipo){
 }
 async function abrirCaso(id){
   const f = await kvLeer('caso:' + id);
-  if(!f){ alert('No se encontró el caso en este celular.'); return; }
+  if(!f){ await mostrarAviso('No se encontró el caso en este celular.'); return; }
   S.form = f; S.form.enviadas = S.form.enviadas || {}; S.err = []; S.pant = 'form';
+  await cargarPreviewsCaso(f);
+  if(S.form !== f) return;
+  if(!gpsValido(f.gps)) tomarGps();
   // Un caso que quedó sin respuesta del padrón (sin señal o búsqueda cortada) se vuelve a buscar al abrirlo.
   if(f.bthInfo === 'buscando' || f.bthInfo === 'offline' || f.bthInfo === undefined){ f.bthInfo = undefined; programarBusqueda(); }
   render(); window.scrollTo(0, 0);
@@ -330,27 +727,41 @@ function resumenCaso(estado){
   guardarJSON('casos', S.casos);
 }
 function tomarGps(){
-  if(!navigator.geolocation){ S.form.gps = 'sin GPS'; return; }
-  const f = S.form;
+  const f = S.form; if(!f) return;
+  if(!navigator.geolocation){ f.gps = 'sin GPS'; pintarMetaGps(); guardarBorrador(); return; }
+  f.gps = ''; pintarMetaGps();
   navigator.geolocation.getCurrentPosition(
-    p => { f.gps = p.coords.latitude.toFixed(6) + ', ' + p.coords.longitude.toFixed(6); guardarBorrador(); const m = $('#metaGps'); if(m) m.textContent = f.gps; },
-    () => { f.gps = 'sin permiso de ubicación'; guardarBorrador(); const m = $('#metaGps'); if(m) m.textContent = f.gps; },
+    p => { f.gps = p.coords.latitude.toFixed(6) + ', ' + p.coords.longitude.toFixed(6); guardarBorrador(); if(S.form === f) pintarMetaGps(); },
+    err => {
+      f.gps = err && err.code === 1 ? 'sin permiso de ubicación' : err && err.code === 2 ? 'sin señal GPS' : err && err.code === 3 ? 'GPS sin respuesta' : 'sin ubicación';
+      guardarBorrador(); if(S.form === f) pintarMetaGps();
+    },
     {enableHighAccuracy:true, timeout:30000, maximumAge:120000});
 }
 let borradorT = null;
 function avisoAlmacenamiento(e){
   if(S.avisoEspacio) return; S.avisoEspacio = true;
-  alert('El celular no pudo guardar el trabajo (' + (e && e.name || 'error') + '). Liberá espacio y no cierres la app hasta enviarlo.');
+  mostrarAviso('El celular no pudo guardar el trabajo (' + (e && e.name || 'error') + '). Liberá espacio y no cierres la app hasta enviarlo.');
 }
 function guardarBorrador(){ clearTimeout(borradorT); borradorT = setTimeout(() => { if(S.form){ kvGuardar('caso:' + S.form.id, S.form).then(() => { S.avisoEspacio = false; }, avisoAlmacenamiento); resumenCaso(); } }, 300); }
 
+function capVideoControlHTML(f, it, clave, txt){
+  const c = f.cap[clave], proc = S.procClave === clave;
+  const directo = esIOS() && !puedeGrabarEnApp();
+  const sub = proc ? 'Procesando video…' : c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : (directo ? 'Grabalo o elegí uno del celular' : 'Grabalo o adjuntá uno del celular');
+  const inner = `<span class="thumb">video</span><span><span>${txt} <span class="req">*</span></span><br><span class="ps">${sub}</span></span>`;
+  if(directo) return `<label class="cap ${c ? 'done' : ''} ${proc ? 'proc' : ''}" data-video="${clave}" data-item="${it.k}">${inner}<input type="file" class="file-in" accept="video/*,video/mp4,video/quicktime" data-direct-video="${clave}" data-item="${it.k}"></label>`;
+  return `<button class="cap ${c ? 'done' : ''} ${proc ? 'proc' : ''}" data-video="${clave}" data-item="${it.k}">${inner}</button>`;
+}
 function fotoHTML(f, it, [k, lbl, o = {}]){
-  const c = f.cap[k];
-  if(o.video) return `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${k}" data-item="${it.k}"><span class="thumb">video</span>
-    <span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Grabalo o adjuntá uno del celular'}</span></span></button></div>`;
-  return `<div class="field"><button class="cap ${c ? 'done' : ''}" data-foto="${k}" data-item="${it.k}">${c ? `<img src="data:${c.mime};base64,${c.b64}" alt="">` : '<span class="thumb">cámara</span>'}
-    <span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir' : esc(o.enc || 'Sacala o adjuntá una del celular')}</span></span></button>
-    ${o.ej ? `<button class="textbtn ejbtn" data-ej="${esc(o.ej)}" data-ejt="${esc(lbl)}">Ver ejemplo de cómo tiene que salir</button>` : ''}</div>`;
+  const c = f.cap[k], proc = S.procClave === k;
+  if(o.video) return `<div class="field">${capVideoControlHTML(f, it, k, lbl)}</div>`;
+  const src = fotoSrcDe(c);
+  const inner = `${c && src ? `<img src="${src}" alt="">` : '<span class="thumb">cámara</span>'}<span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${proc ? 'Procesando foto…' : c ? fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir' : esc(o.enc || (esIOS() ? 'Sacala o elegí una del celular' : 'Sacala o adjuntá una del celular'))}</span></span>`;
+  const cap = esIOS()
+    ? `<label class="cap ${c ? 'done' : ''} ${proc ? 'proc' : ''}" data-foto="${k}" data-item="${it.k}">${inner}<input type="file" class="file-in" accept="image/*" data-direct-foto="${k}" data-item="${it.k}"></label>`
+    : `<button class="cap ${c ? 'done' : ''} ${proc ? 'proc' : ''}" data-foto="${k}" data-item="${it.k}">${inner}</button>`;
+  return `<div class="field">${cap}${o.ej ? `<button class="textbtn ejbtn" data-ej="${esc(o.ej)}" data-ejt="${esc(lbl)}">Ver ejemplo de cómo tiene que salir</button>` : ''}</div>`;
 }
 function pregsHTML(f, it, pregs){
   let h = '';
@@ -381,7 +792,8 @@ function verEjemplo(src, titulo){
 }
 function formHTML(){
   const f = S.form, items = itemsDe(f.tipo);
-  let h = `<div class="meta">Inicio ${fechaCorta(f.inicio)} · GPS <span id="metaGps">${esc(f.gps || 'buscando…')}</span><br>Hora y GPS los toma el celular.</div>`;
+  const mostrarRetryGps = f.gps && !gpsValido(f.gps);
+  let h = `<div class="meta">Inicio ${fechaCorta(f.inicio)} · GPS <span id="metaGps">${esc(f.gps || 'buscando…')}</span> <button class="textbtn" style="padding:2px 6px;${mostrarRetryGps ? '' : 'display:none'}" data-act="reintentargps">Reintentar GPS</button><br>Hora y GPS los toma el celular.</div>`;
   if(!f.tipo) h += `<div class="sec"><h4>Tipo de trabajo <span class="req">*</span></h4><div class="pills" data-tipo="1">${Object.entries(TIPOS).map(([k, v]) => `<button data-v="${k}" aria-pressed="${f.tipo === k}" style="${f.tipo === k ? 'background:var(--accent);border-color:var(--accent);color:#fff' : ''}">${v}</button>`).join('')}</div></div>`;
   h += `<div class="sec"><h4>Equipo</h4><div class="field"><label for="bth">Número de BTH: prendé la caja y la tablet, abrí la app de Corvus → CONFIGURACION → INFO, Cód. Balanza <span class="req">*</span></label>
     <div class="bthrow"><span>B-T-H-</span><input type="tel" id="bth" inputmode="numeric" maxlength="4" data-f="bth" value="${esc(f.bth || '')}"></div></div>`;
@@ -435,7 +847,7 @@ function itemHTML(f, it, n){
   if(it.sellado) h += `<div class="field"><label>¿Se selló la caja?</label><select data-f="sellado"><option value="">—</option>${['Sí','No hizo falta'].map(o => `<option ${f.sellado === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
   if(it.kg){
     const kg = kgNum(f.kgFantasma);
-    h += `<div class="field"><label>Neto de descarga (kg) <span class="req">*</span></label><input type="number" min="0" inputmode="numeric" data-f="kgFantasma" value="${esc(f.kgFantasma ?? '')}"><div class="hint ${kg !== null && kg >= 40 ? 'warn' : ''}" id="kgNota">${notaKgTxt(kg, false)}</div></div>`;
+    h += `<div class="field"><label>Neto de descarga (kg) <span class="req">*</span></label><input type="text" inputmode="numeric" data-f="kgFantasma" value="${esc(f.kgFantasma ?? '')}"><div class="hint ${kg !== null && kg >= 40 ? 'warn' : ''}" id="kgNota">${notaKgTxt(kg, false)}</div></div>`;
   }
   const fotos = fotosDe(it, f), fin = new Set((it.fotosFin || []).map(x => x[0]).concat([fotoQuedo(it)[0]]));
   fotos.filter(x => !fin.has(x[0]) && !pregsDe(it, f).some(q => q.foto && q.foto[0] === x[0])).forEach(x => { h += fotoHTML(f, it, x); });
@@ -452,10 +864,8 @@ function itemHTML(f, it, n){
     if(movia === 'SI') h += videoHTML(f, it, a.video, a.txt);
   }
   if(it.video){
-    const c = f.cap[it.video];
     const txt = it.antes && f[it.antes.campo] === 'SI' ? it.antes.txtDespues : it.videoFin && r === 'FALLA' ? it.videoFin.txtAntes : (it.videoTxt || 'Video de hasta ' + VIDEO_MAX_SEG + ' s');
-    h += `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${it.video}" data-item="${it.k}"><span class="thumb">video</span>
-      <span><span>${txt} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Grabalo o adjuntá uno del celular'}</span></span></button>
+    h += `<div class="field">${capVideoControlHTML(f, it, it.video, txt)}
       ${it.instructivo ? `<a class="wa" target="_blank" rel="noopener" href="${esc(it.instructivo)}">Ver el video de cómo se hace</a>` : ''}
       ${CFG.WHATSAPP_SOPORTE ? `<a class="wa" target="_blank" rel="noopener" href="https://wa.me/${esc(CFG.WHATSAPP_SOPORTE)}?text=${encodeURIComponent('Video preventivo ' + f.id + ' B-T-H-' + (f.bth || ''))}">Si el video no sube, mandalo por WhatsApp a Soporte</a>` : ''}</div>`;
   }
@@ -464,7 +874,7 @@ function itemHTML(f, it, n){
     h += '<p class="hint warn">Arreglalo y repetí la prueba.</p>';
     if(it.kg){
       const kf = kgNum(f.kgFantasmaFin);
-      h += `<div class="field"><label>Neto de descarga después del arreglo (kg) <span class="req">*</span></label><input type="number" min="0" inputmode="numeric" data-f="kgFantasmaFin" value="${esc(f.kgFantasmaFin ?? '')}"><div class="hint ${kf !== null && kf >= 40 ? 'warn' : ''}" id="kgNotaFin">${notaKgTxt(kf, true)}</div></div>`;
+      h += `<div class="field"><label>Neto de descarga después del arreglo (kg) <span class="req">*</span></label><input type="text" inputmode="numeric" data-f="kgFantasmaFin" value="${esc(f.kgFantasmaFin ?? '')}"><div class="hint ${kf !== null && kf >= 40 ? 'warn' : ''}" id="kgNotaFin">${notaKgTxt(kf, true)}</div></div>`;
     }
     h += videoHTML(f, it, it.videoFin.video, it.videoFin.txt);
   }
@@ -476,12 +886,16 @@ function itemHTML(f, it, n){
   }
   h += pregsHTML(f, it, pregsDe(it, f, true));
   extrasDe(it.k).forEach(k => {
-    const c = f.cap[k];
-    h += `<div class="field" style="display:flex;gap:8px;align-items:center"><button class="cap done" style="flex:1" data-foto="${k}" data-item="${it.k}"><img src="data:${c.mime};base64,${c.b64}" alt="">
-      <span><span>Foto adicional</span><br><span class="ps">${fechaCorta(c.hora)} · ${c.kb} KB · tocar para repetir</span></span></button>
-      ${f.enviadas && f.enviadas[k] ? '' : `<button class="textbtn" data-quitar="${k}">Quitar</button>`}</div>`;
+    const c = f.cap[k], proc = S.procClave === k, src = fotoSrcDe(c);
+    const inner = `${src ? `<img src="${src}" alt="">` : '<span class="thumb">cámara</span>'}<span><span>Foto adicional</span><br><span class="ps">${proc ? 'Procesando foto…' : fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir'}</span></span>`;
+    const cap = esIOS()
+      ? `<label class="cap done ${proc ? 'proc' : ''}" style="flex:1" data-foto="${k}" data-item="${it.k}">${inner}<input type="file" class="file-in" accept="image/*" data-direct-foto="${k}" data-item="${it.k}"></label>`
+      : `<button class="cap done ${proc ? 'proc' : ''}" style="flex:1" data-foto="${k}" data-item="${it.k}">${inner}</button>`;
+    h += `<div class="field" style="display:flex;gap:8px;align-items:center">${cap}${f.enviadas && f.enviadas[k] ? '' : `<button class="textbtn" data-quitar="${k}">Quitar</button>`}</div>`;
   });
-  h += `<button class="textbtn" style="padding:4px 0" data-extra="${it.k}">${it.otras ? '+ Agregar una foto' : '+ Agregar otra foto'}</button>`;
+  h += esIOS()
+    ? `<label class="textbtn extra-wrap" style="padding:4px 0" data-extra="${it.k}">${it.otras ? '+ Agregar una foto' : '+ Agregar otra foto'}<input type="file" class="file-in" accept="image/*" data-direct-extra="${it.k}"></label>`
+    : `<button class="textbtn" style="padding:4px 0" data-extra="${it.k}">${it.otras ? '+ Agregar una foto' : '+ Agregar otra foto'}</button>`;
   return h + '</div>';
 }
 
@@ -603,86 +1017,195 @@ function refrescarProgreso(){
   guardarBorrador();
 }
 
-/* ---------- Captura de fotos ---------- */
-function elegirArchivo(accept, capture){
-  return new Promise(res => {
-    const i = document.createElement('input'); i.type = 'file'; i.accept = accept; if(capture) i.setAttribute('capture', capture);
-    i.style.display = 'none'; document.body.appendChild(i);
-    i.onchange = () => { res(i.files[0] || null); i.remove(); }; i.click();
-  });
+/* ---------- Captura de fotos y videos (sin display:none ni .click() por JS) ---------- */
+function setProcesando(clave, texto){
+  const prev = S.procClave;
+  S.procClave = clave || null;
+  if(prev && prev !== clave){
+    const pel = document.querySelector(`[data-foto="${prev}"], [data-video="${prev}"]`);
+    if(pel) pel.classList.remove('proc');
+  }
+  if(clave){
+    const el = document.querySelector(`[data-foto="${clave}"], [data-video="${clave}"]`);
+    if(el){
+      el.classList.add('proc');
+      const ps = el.querySelector('.ps');
+      if(ps && texto) ps.textContent = texto;
+    }
+  }
 }
 async function comprimirFoto(file, max = 1280, calidad = 0.75){
   const url = URL.createObjectURL(file);
+  let c = null;
   try{
-    const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
-    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    const img = await new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = () => rej(new Error('Imagen inválida'));
+      im.src = url;
+    });
+    const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+    if(!w0 || !h0) throw new Error('Imagen vacía');
+    const k = Math.min(1, max / Math.max(w0, h0));
+    c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w0 * k));
+    c.height = Math.max(1, Math.round(h0 * k));
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', calidad).split(',')[1];
-  } finally { URL.revokeObjectURL(url); }
+    const blob = await new Promise(res => {
+      if(c.toBlob) c.toBlob(b => res(b), 'image/jpeg', calidad);
+      else res(null);
+    });
+    if(blob && blob.size) return blob;
+    const b64 = c.toDataURL('image/jpeg', calidad).split(',')[1] || '';
+    if(!b64) throw new Error('No se pudo comprimir');
+    return b64ABlob(b64, 'image/jpeg');
+  } finally {
+    if(c){ c.width = 0; c.height = 0; }
+    URL.revokeObjectURL(url);
+  }
 }
-// Foto desde un archivo. Con capture abre directo la cámara; sin capture deja elegir una ya sacada.
-// Toda foto se recomprime a JPEG, así que el formato de la galería no llega al servidor.
-async function tomarFoto(clave, item, capture = 'environment'){
-  const file = await elegirArchivo('image/*', capture);
-  if(!file) return;
-  let b64;
-  try{ b64 = await comprimirFoto(file); }
-  catch(e){ b64 = ''; }
-  if(!b64 || !S.form){ if(S.form) alert(capture ? 'No se pudo leer la foto. Sacala de nuevo.' : 'No se pudo leer esa foto. Elegí otra o sacala con la cámara.'); return; }
-  S.form.cap[clave] = {tipo:'foto', mime:'image/jpeg', b64, kb: kbDe(b64), hora: ahora(), item};
-  render(); guardarBorrador();
+function avisoGuardarCaptura(e, esVideo){
+  const tipo = esVideo ? 'el video' : 'la foto';
+  const nombre = (e && e.name) || '';
+  if(nombre === 'QuotaExceededError'){
+    mostrarAviso('No hay espacio suficiente en el celular para guardar ' + tipo + '. Liberá espacio y volvé a intentarlo.');
+    return;
+  }
+  const detalle = (e && e.message) ? e.message : (nombre || 'error desconocido');
+  if((e && e.lectura) || nombre === 'NotReadableError' || nombre === 'SecurityError'){
+    mostrarAviso('No se pudo leer ' + tipo + ' del celular (' + detalle + '). Probá volver a elegirlo o capturarlo.');
+    return;
+  }
+  mostrarAviso('No se pudo guardar ' + tipo + ' en el celular (' + detalle + '). Si falta espacio liberá almacenamiento; si no, volvé a intentarlo.');
+}
+async function guardarCapturaBlob(f, clave, item, tipo, mime, blob){
+  const bk = blobKeyDe(f.id, clave);
+  await blobGuardar(bk, blob);
+  if(S.form !== f){
+    blobBorrar(bk).catch(() => {});
+    return false;
+  }
+  const viejoKey = f.cap[clave] && f.cap[clave].blobKey;
+  if(tipo === 'foto') setPreviewUrl(bk, blob);
+  f.cap[clave] = {tipo, mime, blobKey:bk, bytes:blob.size, kb:Math.max(1, Math.round(blob.size / 1024)), hora:ahora(), item};
+  if(viejoKey && viejoKey !== bk){
+    liberarPreviewKey(viejoKey);
+    clearTimeout(borradorT);
+    kvGuardar('caso:' + f.id, f).then(() => { S.avisoEspacio = false; borrarBlobSiLibre(viejoKey, f.id); }, () => {});
+  }
+  return true;
+}
+async function procesarFotoArchivo(clave, item, file, desdeCamara){
+  const f = S.form;
+  if(!file || !f) return;
+  setProcesando(clave, 'Procesando foto…');
+  try{
+    let blob = null;
+    try{ blob = await comprimirFoto(file); }
+    catch(e){ blob = null; }
+    if(!blob || !blob.size || S.form !== f){
+      if(S.form === f){
+        setProcesando(null);
+        render();
+        await mostrarAviso(desdeCamara ? 'No se pudo leer la foto. Sacala de nuevo.' : 'No se pudo leer esa foto. Elegí otra o sacala con la cámara.');
+      }
+      return;
+    }
+    let ok = false;
+    try{ ok = await guardarCapturaBlob(f, clave, item, 'foto', 'image/jpeg', blob); }
+    catch(e){ setProcesando(null); render(); avisoGuardarCaptura(e, false); return; }
+    if(!ok || S.form !== f) return;
+    setProcesando(null);
+    render(); guardarBorrador();
+  } finally {
+    if(S.procClave === clave) setProcesando(null);
+  }
 }
 
 /* ---------- Video ---------- */
 let VIDEO_MAX_SEG = 60;
-const blobAB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
-// Formatos que acepta el servidor (guardarArchivo_).
-const VIDEO_MIMES = ['video/webm', 'video/mp4', 'video/quicktime'];
-// Video desde un archivo. Con capture abre directo la cámara del celular; sin capture deja elegir uno ya grabado.
-async function videoDeArchivo(clave, item, capture = 'environment'){
-  const f = S.form;
-  const file = await elegirArchivo('video/*', capture);
-  if(!file) return;
-  if(!file.size){ alert('El video quedó vacío. Grabalo de nuevo.'); return; }
-  if(file.size > 25 * 1024 * 1024){ alert('El video pesa ' + (file.size / 1048576).toFixed(0) + ' MB y el máximo es 25 MB. Recortalo o grabá uno más corto (10 a 15 s).'); return; }
-  const mime = file.type || 'video/mp4';
-  if(VIDEO_MIMES.indexOf(mime) < 0){ alert('Ese video no se puede subir (formato ' + mime + '). Grabalo desde la app.'); return; }
-  const b64 = await blobAB64(file).catch(() => '');
-  if(!b64){ alert('No se pudo leer el video. Grabalo de nuevo.'); return; }
-  if(S.form !== f) return;
-  f.cap[clave] = {tipo:'video', mime, b64, kb: kbDe(b64), hora: ahora(), item};
-  render(); guardarBorrador();
+const VIDEO_MIMES = ['video/webm', 'video/mp4', 'video/quicktime', 'video/x-m4v', 'video/3gpp', 'video/x-matroska'];
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+function normalizarMimeVideo(file){
+  let m = String(file && file.type || '').split(';')[0].trim().toLowerCase();
+  if(!m || m === 'application/octet-stream'){
+    const ext = (String(file && file.name || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+    const mapa = {mov:'video/quicktime', mp4:'video/mp4', m4v:'video/x-m4v', webm:'video/webm', '3gp':'video/3gpp', '3gpp':'video/3gpp', mkv:'video/x-matroska'};
+    m = mapa[ext] || 'video/mp4';
+  }
+  return m;
 }
-// Al tocar una foto o un video: capturarlo en el momento o adjuntar uno que ya está en el celular.
-// El selector de archivos se abre dentro del mismo toque: iPhone no lo abre fuera de un gesto.
-function menuCaptura(capturar, adjuntar, alCapturar, alAdjuntar){
+async function procesarVideoArchivo(clave, item, file){
+  const f = S.form;
+  if(!file || !f) return;
+  if(!file.size){ await mostrarAviso('El video quedó vacío. Grabalo de nuevo.'); return; }
+  if(file.size > MAX_VIDEO_BYTES){ await mostrarAviso('El video pesa ' + (file.size / 1048576).toFixed(0) + ' MB y el máximo es 100 MB. Recortalo o grabá uno más corto (10 a 15 s).'); return; }
+  const mime = normalizarMimeVideo(file);
+  if(VIDEO_MIMES.indexOf(mime) < 0){ await mostrarAviso('Ese video no se puede subir (formato ' + mime + '). Grabalo con la cámara del celular o en MP4/MOV/WebM.'); return; }
+  setProcesando(clave, 'Procesando video…');
+  try{
+    let ok = false;
+    try{ ok = await guardarCapturaBlob(f, clave, item, 'video', mime, file); }
+    catch(e){ setProcesando(null); render(); avisoGuardarCaptura(e, true); return; }
+    if(!ok || S.form !== f) return;
+    setProcesando(null);
+    render(); guardarBorrador();
+  } finally {
+    if(S.procClave === clave) setProcesando(null);
+  }
+}
+const mimeGrabacion = () => {
+  if(!window.MediaRecorder) return null;
+  const lista = esIOS() ? ['video/mp4', 'video/webm;codecs=vp8', 'video/webm'] : ['video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+  return lista.find(m => MediaRecorder.isTypeSupported(m));
+};
+const puedeGrabarEnApp = () => !S.sinCamara && !!mimeGrabacion() && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+// Menú en Android/Desktop: cada opción de archivo es un <label> real con <input type="file" class="file-in"> adentro (sin .click() por JS).
+function menuCaptura({capturarHtml, adjuntarHtml, alGrabar, alArchivo}){
   const ov = document.createElement('div'); ov.className = 'menucap';
-  ov.innerHTML = '<div class="caja"><button class="btn-main" data-op="capturar">' + capturar + '</button>' +
-    '<button class="btn-main sec" data-op="adjuntar">' + adjuntar + '</button>' +
-    '<button class="textbtn" data-op="cancelar">Cancelar</button></div>';
+  ov.innerHTML = `<div class="caja">${capturarHtml}${adjuntarHtml}<button class="textbtn" data-op="cancelar">Cancelar</button></div>`;
   document.body.appendChild(ov);
+  ov.querySelectorAll('input[type="file"]').forEach(inp => {
+    const desdeCamara = inp.hasAttribute('capture');
+    inp.onchange = () => {
+      const file = inp.files && inp.files[0];
+      ov.remove();
+      if(file) alArchivo(file, desdeCamara);
+    };
+    inp.addEventListener('cancel', () => ov.remove());
+  });
   ov.onclick = ev => {
-    const b = ev.target.closest('[data-op]');
-    if(!b && ev.target !== ov) return;
-    ov.remove();
-    if(b && b.dataset.op === 'capturar') alCapturar();
-    else if(b && b.dataset.op === 'adjuntar') alAdjuntar();
+    if(ev.target === ov || ev.target.closest('button[data-op="cancelar"]')){ ov.remove(); return; }
+    const btnCap = ev.target.closest('button[data-op="capturar"]');
+    if(btnCap && alGrabar){ ov.remove(); alGrabar(); }
   };
 }
-function elegirVideo(clave, item){
-  menuCaptura('Grabar video', 'Adjuntar un video del celular', () => grabarVideo(clave, item), () => videoDeArchivo(clave, item, null));
-}
 function elegirFoto(clave, item){
-  menuCaptura('Sacar foto', 'Adjuntar una foto del celular', () => tomarFoto(clave, item), () => tomarFoto(clave, item, null));
+  menuCaptura({
+    capturarHtml: '<label class="btn-main" data-op="capturar">Sacar foto<input type="file" class="file-in" accept="image/*" capture="environment"></label>',
+    adjuntarHtml: '<label class="btn-main sec" data-op="adjuntar">Adjuntar una foto del celular<input type="file" class="file-in" accept="image/*"></label>',
+    alArchivo: (file, desdeCamara) => procesarFotoArchivo(clave, item, file, desdeCamara),
+  });
+}
+function elegirVideo(clave, item){
+  const grabar = puedeGrabarEnApp();
+  menuCaptura({
+    capturarHtml: grabar
+      ? '<button class="btn-main" data-op="capturar">Grabar video</button>'
+      : '<label class="btn-main" data-op="capturar">Grabar con la cámara del celular<input type="file" class="file-in" accept="video/*" capture="environment"></label>',
+    adjuntarHtml: '<label class="btn-main sec" data-op="adjuntar">Adjuntar un video del celular<input type="file" class="file-in" accept="video/*,video/mp4,video/quicktime"></label>',
+    alGrabar: grabar ? () => grabarVideo(clave, item) : null,
+    alArchivo: file => procesarVideoArchivo(clave, item, file),
+  });
 }
 function sinCamaraApp(){
   S.sinCamara = true;
-  alert('No se pudo usar la cámara dentro de la app. Tocá de nuevo el botón del video para grabar con la cámara del celular (10 a 15 s).');
+  if(S.pant === 'form') render();
+  return mostrarAviso('No se pudo usar la cámara dentro de la app. Tocá de nuevo el botón del video para grabar con la cámara del celular (10 a 15 s).');
 }
 async function grabarVideo(clave, item){
-  const mime = window.MediaRecorder && ['video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find(m => MediaRecorder.isTypeSupported(m));
-  if(S.sinCamara || !mime || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return videoDeArchivo(clave, item);
+  const mime = mimeGrabacion();
+  if(S.sinCamara || !mime || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
   let stream = null;
   try{ stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:15}}, audio:false}); }
   catch(e){ return sinCamaraApp(); }
@@ -690,65 +1213,108 @@ async function grabarVideo(clave, item){
   const ov = document.createElement('div'); ov.className = 'rec';
   ov.innerHTML = '<video autoplay playsinline muted></video><div class="ctrl"><span id="recT">Listo para grabar</span><button id="recBtn" style="background:#c0392b;color:#fff">Grabar</button><button id="recCancel">Cancelar</button></div>';
   document.body.appendChild(ov);
-  ov.querySelector('video').srcObject = stream;
-  let rec = null, partes = [], t0 = 0, timer = null, cancelado = false;
-  const cerrar = () => { clearInterval(timer); stream.getTracks().forEach(t => t.stop()); ov.remove(); };
+  const v = ov.querySelector('video');
+  v.playsInline = true; v.muted = true; v.srcObject = stream; v.play().catch(() => {});
+  let rec = null, partes = [], t0 = 0, timer = null, cancelado = false, cerrado = false;
+  const onVis = () => { if(document.visibilityState === 'hidden'){ if(rec && rec.state === 'recording') detener(); else { cancelado = true; cerrar(); } } };
+  const cerrar = () => {
+    if(cerrado) return;
+    cerrado = true;
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', onVis);
+    stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+    ov.remove();
+  };
   const detener = () => { if(rec && rec.state === 'recording') rec.stop(); };
+  document.addEventListener('visibilitychange', onVis);
+  stream.getTracks().forEach(t => {
+    t.onended = () => { if(rec && rec.state === 'recording') detener(); else { cancelado = true; cerrar(); } };
+  });
   ov.querySelector('#recCancel').onclick = () => { cancelado = true; detener(); cerrar(); };
   ov.querySelector('#recBtn').onclick = () => {
     const btn = ov.querySelector('#recBtn');
     if(rec){ detener(); return; }
     try{ rec = new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: 450000}); }
-    catch(e){ cerrar(); return sinCamaraApp(); }
+    catch(e){
+      try{ rec = new MediaRecorder(stream, {mimeType: mime}); }
+      catch(e2){ cerrar(); return sinCamaraApp(); }
+    }
     rec.onerror = () => { cancelado = true; cerrar(); sinCamaraApp(); };
-    rec.ondataavailable = e => { if(e.data.size) partes.push(e.data); };
+    rec.ondataavailable = e => { if(e.data && e.data.size) partes.push(e.data); };
     rec.onstop = async () => {
       clearInterval(timer);
-      if(cancelado) return;
-      const blob = new Blob(partes, {type: mime.split(';')[0]});
-      const b64 = blob.size ? await blobAB64(blob).catch(() => '') : '';
+      if(cancelado){ cerrar(); return; }
+      const finalMime = ((rec.mimeType || mime).split(';')[0] || 'video/webm').toLowerCase();
+      const blob = new Blob(partes, {type: finalMime});
       cerrar();
-      if(!b64){ alert('El video quedó vacío. Grabalo de nuevo.'); return; }
+      if(!blob.size){ await mostrarAviso('El video quedó vacío. Grabalo de nuevo.'); return; }
+      if(blob.size > MAX_VIDEO_BYTES){ await mostrarAviso('El video pesa ' + (blob.size / 1048576).toFixed(0) + ' MB y el máximo es 100 MB. Grabá uno más corto.'); return; }
       if(S.form !== f) return;
-      f.cap[clave] = {tipo:'video', mime: mime.split(';')[0], b64, kb: kbDe(b64), hora: ahora(), item};
+      let ok = false;
+      try{ ok = await guardarCapturaBlob(f, clave, item, 'video', finalMime, blob); }
+      catch(e){ avisoGuardarCaptura(e, true); return; }
+      if(!ok || S.form !== f) return;
       render(); guardarBorrador();
     };
-    rec.start(1000); t0 = Date.now(); btn.textContent = 'Detener';
-    timer = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); ov.querySelector('#recT').textContent = 'Grabando ' + s + ' s de ' + VIDEO_MAX_SEG; if(s >= VIDEO_MAX_SEG) detener(); }, 250);
+    try{ rec.start(); } catch(e){ cerrar(); return sinCamaraApp(); }
+    t0 = Date.now(); btn.textContent = 'Detener';
+    timer = setInterval(() => {
+      const s = Math.floor((Date.now() - t0) / 1000);
+      const rt = ov.querySelector('#recT'); if(rt) rt.textContent = 'Grabando ' + s + ' s de ' + VIDEO_MAX_SEG;
+      if(s >= VIDEO_MAX_SEG) detener();
+    }, 250);
   };
 }
 
 /* ---------- Firma ---------- */
+let sigAncho = 0, sigResizeT = 0;
+function reajustarFirma(){
+  if(S.pant !== 'form' || !S.form) return;
+  const c = $('#sig'); if(!c) return;
+  const w = Math.round(c.getBoundingClientRect().width);
+  if(w >= 10 && w !== sigAncho) iniciarFirma();
+}
 function iniciarFirma(){
   const c = $('#sig'); if(!c) return;
   // La firma vale para la lista de salvedades que vio el cliente: si cambió, se borra y se pide de nuevo.
   if(firmaDesactualizada(S.form)){ Object.assign(S.form, {firma:null, firmaHora:null, firmaNA:null, firmaAviso:true}); guardarBorrador(); }
   const hint = $('#sigHint'), aviso = !S.form.firma && S.form.firmaAviso;
   if(hint){ hint.textContent = S.form.firma ? 'Firma cargada' : aviso ? AVISO_REFIRMA : 'Firmar con el dedo'; hint.className = 'hint' + (aviso ? ' warn' : ''); }
-  const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
+  const r = c.getBoundingClientRect();
+  if(r.width < 10) return;
+  sigAncho = Math.round(r.width);
+  const dpr = window.devicePixelRatio || 1;
   c.width = r.width * dpr; c.height = r.height * dpr;
   const ctx = c.getContext('2d'); ctx.scale(dpr, dpr); ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.strokeStyle = '#1f2328';
   if(S.form.firma){ const im = new Image(); im.onload = () => ctx.drawImage(im, 0, 0, r.width, r.height); im.src = 'data:image/png;base64,' + S.form.firma; }
   let abajo = false, movs = 0;
   const pos = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
-  c.onpointerdown = e => { abajo = true; movs = 0; c.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.moveTo(...pos(e)); };
+  c.onpointerdown = e => { abajo = true; movs = 0; try{ c.setPointerCapture(e.pointerId); }catch(_){} ctx.beginPath(); ctx.moveTo(...pos(e)); };
   c.onpointermove = e => { if(!abajo) return; movs++; ctx.lineTo(...pos(e)); ctx.stroke(); };
   c.onpointercancel = () => { abajo = false; };
   c.onpointerup = () => { if(!abajo) return; abajo = false; if(movs < 3 && !S.form.firma) return; S.form.firma = c.toDataURL('image/png').split(',')[1]; S.form.firmaHora = ahora(); S.form.firmaNA = firmaClave(S.form); S.form.firmaAviso = false;
-    const hint = $('#sigHint'); hint.textContent = 'Firma cargada'; hint.className = 'hint'; refrescarProgreso(); };
+    const h = $('#sigHint'); if(h){ h.textContent = 'Firma cargada'; h.className = 'hint'; } refrescarProgreso(); };
 }
 
 function videoHTML(f, it, clave, txt){
-  const c = f.cap[clave];
-  return `<div class="field"><button class="cap ${c ? 'done' : ''}" data-video="${clave}" data-item="${it.k}"><span class="thumb">video</span>
-    <span><span>${txt} <span class="req">*</span></span><br><span class="ps">${c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : 'Grabalo o adjuntá uno del celular'}</span></span></button></div>`;
+  return `<div class="field">${capVideoControlHTML(f, it, clave, txt)}</div>`;
 }
 
 /* ---------- Fotos adicionales ---------- */
 // Clave de una foto adicional: <ítem>x<n>, por ejemplo conecx2.
 function extrasDe(item){ const re = new RegExp('^' + item + 'x[0-9]+$'); return Object.keys(S.form.cap).filter(k => re.test(k)).sort((a, b) => Number(a.split('x').pop()) - Number(b.split('x').pop())); }
 function nuevaExtra(item){ const ns = extrasDe(item).map(k => Number(k.split('x').pop())); return item + 'x' + ((ns.length ? Math.max(...ns) : 1) + 1); }
-function quitarExtra(k){ const cap = Object.assign({}, S.form.cap); Reflect.deleteProperty(cap, k); S.form.cap = cap; render(); guardarBorrador(); }
+function quitarExtra(k){
+  const f = S.form, c = f && f.cap[k];
+  const cap = Object.assign({}, f.cap); Reflect.deleteProperty(cap, k);
+  f.cap = cap;
+  if(c && c.blobKey){
+    liberarPreviewKey(c.blobKey);
+    clearTimeout(borradorT);
+    kvGuardar('caso:' + f.id, f).then(() => { S.avisoEspacio = false; borrarBlobSiLibre(c.blobKey, f.id); }, () => {});
+  }
+  render(); guardarBorrador();
+}
 
 /* ---------- Guardar ---------- */
 // Observaciones que se envían: las del técnico y, si las cargó, las otras fallas detectadas.
@@ -773,39 +1339,70 @@ async function guardar(){
   guardando = true;
   clearTimeout(borradorT);
   try{ await guardarCaso(); }
-  catch(e){ avisoAlmacenamiento(e); }
+  catch(e){
+    if(e && e.faltaBlob) await mostrarAviso(e.message);
+    else avisoAlmacenamiento(e);
+  }
   finally { guardando = false; }
   if(!S.form){ await contarCola(); procesarCola(); }
 }
 async function guardarCaso(){
   const f = S.form, falta = faltantes(), parcial = falta.length > 0;
-  if(parcial && !confirm(resumenFalta() + '\n\n- ' + falta.join('\n- ') + '\n\n¿Guardar incompleto? Queda en Inconclusos para terminarlo después.')) return;
+  if(parcial && !(await pedirConfirm(resumenFalta() + '\n\n- ' + falta.join('\n- ') + '\n\n¿Guardar incompleto? Queda en Inconclusos para terminarlo después.', 'Guardar incompleto', 'Cancelar'))) return;
   // Solo se manda lo nuevo o lo que se volvió a capturar desde el último guardado.
   const archivos = Object.entries(f.cap).map(([clave, c]) => ({clave, c}));
   if(f.firma) archivos.push({clave:'firma', c:{tipo:'firma', mime:'image/png', b64:f.firma, kb:kbDe(f.firma), hora:f.firmaHora || f.inicio, item:'conformidad'}});
   const claves = clavesEsperadas();
   // Solo sube lo esperado (un ítem pasado a No aplica no manda sus fotos) y lo nuevo o vuelto a capturar.
   const nuevos = archivos.filter(a => claves.includes(a.clave) && f.enviadas[a.clave] !== a.c.hora);
+  // Verificar Blobs en store `blobs` y guardar los que solo tengan b64 (firma/legacy) ANTES de abrir la transacción de `cola`.
+  // El ítem de `cola` guarda solo `blobKey` (liviano, ~500 bytes) y nunca duplica el Blob entero.
+  const arItems = [], blobsCreados = [];
   const checklist = {id:f.id, tipo:f.tipo, bth:f.bth, inicio:f.inicio, gps:f.gps, r:Object.fromEntries(itemsDe(f.tipo).map(it => [it.k, f.r[it.k] || ''])),
     sellado:f.sellado || '', conecMovia:f.conecMovia || '', adulterado:f.adulterado || '', adultDesc:f.adulterado === 'SI' ? (f.adultDesc || '') : '', polaridad:f.polaridad || '', pines:f.pines || '', pulsador:f.pulsador || '', noVerif:itemsDe(f.tipo).filter(it => !it.na && f.r[it.k] === 'NA').map(it => it.t + ': ' + (f['nv_' + it.k] || '').trim()).join('\n'), limpia:f.limpia || '', cjsell:f.cjsell || '', tension:medidaNum(f.tension) ?? '', sensAuto:f.sensAuto || '', sensFirme:f.sensFirme || '', sensLuz:f.sensLuz || '', sensDist:medidaNum(f.sensDist) ?? '', kgFantasma:f.kgFantasma ?? '',
     tensionFin:f.r.alim === 'FALLA' ? medidaNum(f.tensionFin) ?? '' : '', sensDistFin:f.r.sens === 'FALLA' ? medidaNum(f.sensDistFin) ?? '' : '', kgFantasmaFin:f.r.fant === 'FALLA' ? f.kgFantasmaFin ?? '' : '', hora:horaPrueba(f), repuestos:f.repuestos, obs:obsEnvio(f), recibe:f.recibe || '',
     claves, parcial, faltantes: falta};
+  try{
+    for(const a of nuevos){
+      let blob = null, bk = a.c.blobKey || '';
+      if(bk) blob = await blobLeer(bk).catch(() => null);
+      if(!blob && a.c.b64){
+        blob = b64ABlob(a.c.b64, a.c.mime || 'application/octet-stream');
+        bk = blobKeyDe(f.id, a.clave);
+        await blobGuardar(bk, blob);
+        blobsCreados.push(bk);
+      }
+      if(!blob){ const err = new Error('Falta el archivo "' + rotuloFoto(a.clave) + '" en este celular. Volvé a capturarlo.'); err.faltaBlob = true; throw err; }
+      const bytes = blob.size, kb = Math.max(1, Math.round(bytes / 1024));
+      arItems.push({
+        tipo:'archivo', id:f.id, kb, bytes, blobKey:bk, offset:0, sesionSubida:null, chunkBytes:CHUNK_INIT,
+        payload:{id:f.id, clave:a.clave, item:a.c.item, tipo:a.c.tipo, mime:a.c.mime, capturado:a.c.hora}
+      });
+    }
+    // Todo el envío entra en una sola transacción: si falta espacio, no queda un caso a medias en la cola.
+    // Si el caso ya se había guardado incompleto, los archivos nuevos o re-capturados (ej. firma nueva) van antes del cierre:
+    // así el servidor los acepta mientras el caso sigue INCOMPLETO y recién después lo pasa a COMPLETO.
+    const chItem = {tipo:'checklist', id:f.id, payload:checklist, kb:2};
+    const items = !parcial && Object.keys(f.enviadas).length ? arItems.concat([chItem]) : [chItem].concat(arItems);
+    await idb('cola', 'readwrite', st => { items.forEach(x => st.add(x)); });
+  }catch(e){
+    if(blobsCreados.length) await idb('blobs', 'readwrite', st => { blobsCreados.forEach(k => st.delete(k)); }).catch(() => {});
+    throw e;
+  }
   let m = S.mios.find(x => x.id === f.id);
   if(!m){ m = {id:f.id, bth:f.bth, inicio:f.inicio, subidas:[]}; S.mios.push(m); }
   m.bth = f.bth; m.tipo = f.tipo; m.esperados = claves.length; m.claves = claves; m.estado = parcial ? 'INCOMPLETO' : 'EN EL CELULAR';
   if(!parcial) m.tieneInforme = true;
   guardarJSON('mios', S.mios);
-  // Todo el envío entra en una sola transacción: si falta espacio, no queda un caso a medias en la cola.
-  // Si el caso ya se había guardado incompleto, los archivos nuevos o re-capturados (ej. firma nueva) van antes del cierre:
-  // así el servidor los acepta mientras el caso sigue INCOMPLETO y recién después lo pasa a COMPLETO.
-  const chItem = {tipo:'checklist', id:f.id, payload:checklist, kb:2};
-  const arItems = nuevos.map(a =>
-    ({tipo:'archivo', id:f.id, kb:a.c.kb, payload:{id:f.id, clave:a.clave, item:a.c.item, tipo:a.c.tipo, mime:a.c.mime, capturado:a.c.hora, datos:a.c.b64}}));
-  const items = !parcial && Object.keys(f.enviadas).length ? arItems.concat([chItem]) : [chItem].concat(arItems);
-  await idb('cola', 'readwrite', st => { items.forEach(x => st.add(x)); });
   nuevos.forEach(a => { f.enviadas[a.clave] = a.c.hora; });
   if(parcial){ await kvGuardar('caso:' + f.id, f); resumenCaso('INCOMPLETO'); }
-  else { await kvGuardar('informe:' + f.id, formAInforme(f)).catch(() => {}); await kvBorrar('caso:' + f.id); S.casos = S.casos.filter(c => c.id !== f.id); guardarJSON('casos', S.casos); }
+  else {
+    await kvGuardar('informe:' + f.id, formAInforme(f)).catch(() => {});
+    await kvBorrar('caso:' + f.id);
+    await borrarBlobsSiLibres(Object.values(f.cap).map(c => c && c.blobKey), f.id, true);
+    S.casos = S.casos.filter(c => c.id !== f.id); guardarJSON('casos', S.casos);
+  }
+  liberarPreviews();
   S.form = null; S.err = []; S.pant = 'lista'; render(); window.scrollTo(0, 0);
 }
 
@@ -950,7 +1547,7 @@ function formAInforme(f){
   const firma = f.firma ? {mime: 'image/png', datos: f.firma} : null;
   return {sel, firma};
 }
-function informeHTML(sel, firmaLocal){
+function datosInforme(sel){
   const tipoSel = sel.TIPO_TRABAJO || 'PREVENTIVO', motivos = motivosDe(sel), filas = [], salv = [];
   const RES = {OK:['Bien', 'ok'], FALLA:['Con falla — resuelto en campo', 'bad'], NA:['Sin verificar', 'nv']}, CAM = {OK:['Bien', 'ok'], FALLA:['Con falla', 'bad'], NO_TIENE:['No tiene cámara', '']};
   itemsDe(tipoSel).forEach((it, i) => {
@@ -961,6 +1558,10 @@ function informeHTML(sel, firmaLocal){
     if(v === 'NA') salv.push({k: it.k, n, t: it.t, motivo: motivos[it.k] || ''});
     filas.push([n, it.t, RES[v] || ['Sin dato', ''], detalleInforme(sel, it.k, v, motivos)]);
   });
+  return {tipoSel, filas, salv};
+}
+function informeHTML(sel, firmaLocal){
+  const {tipoSel, filas, salv} = datosInforme(sel);
   const vis = S.sop.vistos, firma = (sel.archivos || []).find(a => a.item === 'conformidad'), fv = firmaLocal || (firma && vis[firma.fileId]);
   const img = fv && fv.datos && /^image\/[a-z0-9.+-]+$/.test(fv.mime || '') ? `<img class="pi-firma" src="data:${fv.mime};base64,${fv.datos}" alt="Firma del cliente">` : '<div class="pi-sinfirma">Firma no disponible</div>';
   const dato = (l, v) => `<div><span>${l}</span><b>${esc(v || '—')}</b></div>`;
@@ -977,16 +1578,312 @@ function informeHTML(sel, firmaLocal){
     ${salv.length ? nvboxHTML(salv) : ''}
     <h2 class="pi-h">Conformidad del cliente</h2><div class="pi-conf"><div>Recibió: <b>${esc(sel.RECIBE || '—')}</b></div>${img}</div>`;
 }
-async function imprimirHtml(html, bth, inicio){
+
+/* ---------- Generador PDF 1.4 offline (para iOS PWA instalada donde window.print() falla) ---------- */
+const WIN_ANSI_MAP = {
+  '\u20AC':0x80, '\u201A':0x82, '\u0192':0x83, '\u201E':0x84, '\u2026':0x85,
+  '\u2020':0x86, '\u2021':0x87, '\u02C6':0x88, '\u2030':0x89, '\u0160':0x8A,
+  '\u2039':0x8B, '\u0152':0x8C, '\u017D':0x8E, '\u2018':0x91, '\u2019':0x92,
+  '\u201C':0x93, '\u201D':0x94, '\u2022':0x95, '\u2013':0x96, '\u2014':0x97,
+  '\u02DC':0x98, '\u2122':0x99, '\u0161':0x9A, '\u203A':0x9B, '\u0153':0x9C,
+  '\u017E':0x9E, '\u0178':0x9F,
+};
+function winAnsiBytes(s){
+  const txt = String(s ?? '').replace(/\u2192/g, '->').replace(/\u2212/g, '-').replace(/\r/g, '');
+  const out = new Uint8Array(txt.length);
+  for(let i = 0; i < txt.length; i++){
+    const ch = txt[i], code = txt.charCodeAt(i);
+    if(code >= 32 && code <= 126) out[i] = code;
+    else if(WIN_ANSI_MAP[ch] !== undefined) out[i] = WIN_ANSI_MAP[ch];
+    else if(code >= 160 && code <= 255) out[i] = code;
+    else out[i] = 63;
+  }
+  return out;
+}
+function pdfStr(s){
+  const bytes = winAnsiBytes(s);
+  let out = '(';
+  for(let i = 0; i < bytes.length; i++){
+    const b = bytes[i];
+    if(b === 92 || b === 40 || b === 41){ out += '\\' + String.fromCharCode(b); continue; }
+    if(b >= 32 && b <= 126){ out += String.fromCharCode(b); continue; }
+    out += '\\' + b.toString(8).padStart(3, '0');
+  }
+  return out + ')';
+}
+function pdfWrap(txt, maxPt, sz, bold){
+  const ancho = Math.max(8, Math.floor(maxPt / (sz * (bold ? 0.56 : 0.52))));
+  const out = [];
+  String(txt ?? '').replace(/\r/g, '').split('\n').forEach(par => {
+    const words = par.split(/\s+/).filter(Boolean);
+    if(!words.length){ out.push(''); return; }
+    let lin = '';
+    for(const w of words){
+      if(!lin){
+        if(w.length <= ancho){ lin = w; }
+        else { for(let i = 0; i < w.length; i += ancho) out.push(w.slice(i, i + ancho)); }
+      } else if(lin.length + 1 + w.length <= ancho){
+        lin += ' ' + w;
+      } else {
+        out.push(lin);
+        if(w.length <= ancho){ lin = w; }
+        else { for(let i = 0; i < w.length; i += ancho) out.push(w.slice(i, i + ancho)); lin = ''; }
+      }
+    }
+    if(lin) out.push(lin);
+  });
+  return out.length ? out : [''];
+}
+async function firmaAJpegPdf(fv){
+  if(!fv || !fv.datos || !/^image\/[a-z0-9.+-]+$/.test(fv.mime || '')) return null;
+  let c = null;
+  try{
+    const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = `data:${fv.mime};base64,${fv.datos}`; });
+    const w0 = im.naturalWidth || im.width, h0 = im.naturalHeight || im.height;
+    if(!w0 || !h0) return null;
+    const k = Math.min(1, 520 / Math.max(w0, h0));
+    c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(im, 0, 0, c.width, c.height);
+    const b64 = c.toDataURL('image/jpeg', 0.85).split(',')[1] || '';
+    if(!b64) return null;
+    const bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return {w: c.width, h: c.height, bytes};
+  }catch(e){ return null; }
+  finally { if(c){ c.width = 0; c.height = 0; } }
+}
+async function generarInformePDF(sel, firmaLocal){
+  const {tipoSel, filas, salv} = datosInforme(sel);
+  const vis = S.sop.vistos, firmaArch = (sel.archivos || []).find(a => a.item === 'conformidad');
+  const fv = firmaLocal || (firmaArch && vis[firmaArch.fileId]);
+  const jpg = await firmaAJpegPdf(fv);
+
+  const PW = 595, PH = 842, ML = 42, MR = 42, W = PW - ML - MR, TOP = PH - 42, BOT = 48;
+  const pags = []; let ops = [], y = TOP;
+  const nuevaPag = () => { if(ops.length) pags.push(ops.join('\n')); ops = []; y = TOP; };
+  const asegurar = h => { if(y - h < BOT) nuevaPag(); };
+  const txt = (x, yy, s, sz = 9.5, bold = false, rgb = '0.12 0.14 0.16') => {
+    ops.push(`BT ${rgb} rg /${bold ? 'F2' : 'F1'} ${sz} Tf 1 0 0 1 ${x.toFixed(1)} ${yy.toFixed(1)} Tm ${pdfStr(s)} Tj ET`);
+  };
+  const linea = (x1, y1, x2, y2, w = 0.6, rgb = '0.85 0.87 0.89') => {
+    ops.push(`${w} w ${rgb} RG ${x1.toFixed(1)} ${y1.toFixed(1)} m ${x2.toFixed(1)} ${y2.toFixed(1)} l S`);
+  };
+  const rect = (x, yy, w, h, rgb) => { ops.push(`${rgb} rg ${x.toFixed(1)} ${yy.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`); };
+  const secTit = t => { asegurar(26); y -= 10; txt(ML, y, t, 11.5, true, '0.125 0.294 0.259'); y -= 14; };
+
+  // Encabezado
+  const tit = tipoSel === 'INSTALACION' ? 'Informe de Instalación AGDP' : 'Informe de Mantenimiento Preventivo';
+  txt(ML, y - 4, tit, 15, true, '0.125 0.294 0.259');
+  const selloTxt = sel.ESTADO === 'VALIDADO' ? 'Validado por Soporte Corvus' : 'Informe preliminar';
+  const selloCol = sel.ESTADO === 'VALIDADO' ? '0.12 0.48 0.27' : '0.54 0.35 0';
+  txt(ML, y - 20, `B-T-H-${sel.BTH || '—'} · ${fechaInforme(sel.INICIO)} · ${selloTxt}`, 9.5, true, selloCol);
+  y -= 28;
+  linea(ML, y, PW - MR, y, 1.5, '0.125 0.294 0.259');
+  y -= 14;
+
+  // Datos del equipo (2 columnas)
+  const datos = [['Fecha', fechaInforme(sel.INICIO)], ['Equipo', 'B-T-H-' + (sel.BTH || '—')], ['Tipo de tolva', sel.TIPO_TOLVA || '—']];
+  if(sel.USUARIO_AGDP) datos.push(['Cliente', sel.USUARIO_AGDP]);
+  datos.push(['Técnico', sel.TECNICO_NOMBRE || sel.TECNICO || '—']);
+  for(let i = 0; i < datos.length; i += 2){
+    asegurar(16);
+    const [l1, v1] = datos[i];
+    txt(ML, y, l1 + ': ', 9, true, '0.36 0.39 0.44'); txt(ML + 72, y, v1, 9.5, false);
+    if(datos[i + 1]){
+      const [l2, v2] = datos[i + 1];
+      txt(ML + 260, y, l2 + ': ', 9, true, '0.36 0.39 0.44'); txt(ML + 332, y, v2, 9.5, false);
+    }
+    y -= 15;
+  }
+
+  // Tabla de puntos revisados
+  const COL = [ML, ML + 178, ML + 298];
+  const cabTabla = () => {
+    txt(COL[0], y, 'PUNTO', 8, true, '0.36 0.39 0.44');
+    txt(COL[1], y, 'RESULTADO', 8, true, '0.36 0.39 0.44');
+    txt(COL[2], y, 'DETALLE', 8, true, '0.36 0.39 0.44');
+    y -= 5; linea(ML, y, PW - MR, y, 0.8, '0.12 0.14 0.16'); y -= 12;
+  };
+  secTit('Puntos revisados');
+  cabTabla();
+  const RGB_RES = {ok:'0.12 0.48 0.27', bad:'0.63 0.15 0.17', nv:'0.54 0.35 0', '':'0.12 0.14 0.16'};
+  for(const [n, t, [resTxt, cls], det] of filas){
+    const c1 = pdfWrap(`${n}. ${t}`, 170, 9, false);
+    const c2 = pdfWrap(resTxt, 112, 9, true);
+    const c3 = det.length ? det.flatMap(d => pdfWrap(d, W - 302, 8.8, false)) : [''];
+    const nLin = Math.max(c1.length, c2.length, c3.length);
+    const alto = nLin * 11.5 + 7;
+    if(y - alto < BOT){ nuevaPag(); cabTabla(); }
+    for(let i = 0; i < nLin; i++){
+      const yy = y - i * 11.5;
+      if(c1[i]) txt(COL[0], yy, c1[i], 9, false);
+      if(c2[i]) txt(COL[1], yy, c2[i], 9, true, RGB_RES[cls] || RGB_RES['']);
+      if(c3[i]) txt(COL[2], yy, c3[i], 8.8, false);
+    }
+    y -= nLin * 11.5 + 2;
+    linea(ML, y, PW - MR, y, 0.4, '0.85 0.87 0.89');
+    y -= 10;
+  }
+
+  // Repuestos
+  secTit('Repuestos Corvus utilizados');
+  for(const l of pdfWrap(sel.REPUESTOS || 'Ninguno', W, 9.5, false)){ asegurar(13); txt(ML, y, l, 9.5, false); y -= 12.5; }
+
+  // Observaciones
+  if(sel.OBS){
+    secTit('Observaciones del técnico');
+    for(const l of pdfWrap(sel.OBS, W, 9.5, false)){ asegurar(13); txt(ML, y, l, 9.5, false); y -= 12.5; }
+  }
+
+  // Salvedades
+  if(salv.length){
+    const lins = [];
+    salv.forEach(x => {
+      const m = x.k === 'alim' ? TXT_TRACTOR : (x.motivo || 'sin motivo cargado');
+      pdfWrap(`• ${x.n}. ${x.t}: ${m}`, W - 20, 9, false).forEach(l => lins.push(l));
+    });
+    const pie = pdfWrap('Con su firma, el cliente toma conocimiento de que estos puntos no se verificaron.', W - 20, 9, true);
+    const altoBox = 24 + lins.length * 11.5 + pie.length * 11.5 + 10;
+    asegurar(altoBox + 8);
+    y -= 6;
+    rect(ML, y - altoBox, W, altoBox, '0.984 0.937 0.835');
+    rect(ML, y - altoBox, 3.5, altoBox, '0.541 0.353 0');
+    let by = y - 14;
+    txt(ML + 10, by, 'QUEDÓ SIN VERIFICAR', 8.5, true, '0.541 0.353 0'); by -= 14;
+    lins.forEach(l => { txt(ML + 10, by, l, 9, false); by -= 11.5; });
+    by -= 3;
+    pie.forEach(l => { txt(ML + 10, by, l, 9, true); by -= 11.5; });
+    y -= altoBox + 10;
+  }
+
+  // Conformidad + firma embebida
+  asegurar(105);
+  secTit('Conformidad del cliente');
+  txt(ML, y - 4, 'Recibió: ' + (sel.RECIBE || '—'), 10, true);
+  if(jpg){
+    const maxW = 190, maxH = 74, escImg = Math.min(maxW / jpg.w, maxH / jpg.h);
+    const dw = jpg.w * escImg, dh = jpg.h * escImg, ix = PW - MR - dw, iy = y - dh - 2;
+    ops.push(`q ${dw.toFixed(1)} 0 0 ${dh.toFixed(1)} ${ix.toFixed(1)} ${iy.toFixed(1)} cm /Im1 Do Q`);
+    linea(ix, iy - 2, ix + dw, iy - 2, 0.8, '0.12 0.14 0.16');
+    y = iy - 12;
+  } else {
+    txt(PW - MR - 110, y - 4, 'Firma no disponible', 9, false, '0.45 0.48 0.52');
+    y -= 20;
+  }
+  pags.push(ops.join('\n'));
+
+  // Armado binario del archivo PDF 1.4 con tabla xref exacta en bytes
+  const enc = new TextEncoder(), chunks = [], offsets = [0];
+  let len = 0;
+  const pushBytes = u8 => { chunks.push(u8); len += u8.length; };
+  const pushStr = s => pushBytes(enc.encode(s));
+  pushStr('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  const nextId = () => offsets.length;
+  const addObj = (id, body) => {
+    offsets[id] = len;
+    pushStr(`${id} 0 obj\n${body}\nendobj\n`);
+  };
+  const imgObjId = jpg ? 5 : 0;
+  const firstPageObj = jpg ? 6 : 5;
+  const pageIds = pags.map((_, i) => firstPageObj + i * 2 + 1);
+  addObj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  addObj(2, `<< /Type /Pages /Kids [${pageIds.map(id => id + ' 0 R').join(' ')}] /Count ${pageIds.length} >>`);
+  addObj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  addObj(4, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  if(jpg){
+    offsets[imgObjId] = len;
+    pushStr(`${imgObjId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${jpg.w} /Height ${jpg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.bytes.length} >>\nstream\n`);
+    pushBytes(jpg.bytes);
+    pushStr('\nendstream\nendobj\n');
+  }
+  pags.forEach((stream, i) => {
+    const cId = firstPageObj + i * 2, pId = cId + 1;
+    const sBytes = enc.encode(stream);
+    addObj(cId, `<< /Length ${sBytes.length} >>\nstream\n${stream}\nendstream`);
+    const res = `<< /Font << /F1 3 0 R /F2 4 0 R >>${imgObjId ? ` /XObject << /Im1 ${imgObjId} 0 R >>` : ''} >>`;
+    addObj(pId, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources ${res} /Contents ${cId} 0 R >>`);
+  });
+  const xrefPos = len, totalObj = nextId();
+  let xref = `xref\n0 ${totalObj}\n0000000000 65535 f \n`;
+  for(let i = 1; i < totalObj; i++) xref += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  xref += `trailer\n<< /Size ${totalObj} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  pushStr(xref);
+  return new Blob(chunks, {type:'application/pdf'});
+}
+
+function mostrarModalPdf(pdfBlob, pdfFile, nombre){
+  return new Promise(res => {
+    const ov = document.createElement('div'); ov.className = 'modalov';
+    const puedeShare = !!(navigator.canShare && navigator.canShare({files:[pdfFile]}));
+    ov.innerHTML = `<div class="modalcaja" role="dialog" aria-modal="true"><div class="modaltxt">El informe PDF está listo (${esc(nombre)}.pdf). Elegí cómo guardarlo o compartirlo.</div><div class="modalbtns">${puedeShare ? '<button class="btn ok" data-pdfop="share">Compartir / Guardar PDF</button>' : ''}<button class="btn sec2" data-pdfop="abrir">Abrir PDF</button><button class="textbtn" data-pdfop="cerrar">Cerrar</button></div></div>`;
+    let url = null;
+    const abrirBlob = () => {
+      if(!url) url = URL.createObjectURL(pdfBlob);
+      const a = document.createElement('a');
+      a.href = url; a.download = nombre + '.pdf'; a.target = '_blank';
+      document.body.appendChild(a); a.click(); a.remove();
+      const u = url; url = null;
+      setTimeout(() => URL.revokeObjectURL(u), 60000);
+    };
+    const cerrar = () => {
+      if(url){ URL.revokeObjectURL(url); url = null; }
+      ov.remove();
+      res();
+    };
+    ov.onclick = ev => {
+      if(ev.target === ov || ev.target.closest('[data-pdfop="cerrar"]')){ cerrar(); return; }
+      if(ev.target.closest('[data-pdfop="abrir"]')){ abrirBlob(); cerrar(); return; }
+      if(ev.target.closest('[data-pdfop="share"]')){
+        // Se dispara de forma síncrona dentro del clic para que iOS acepte el gesto táctil.
+        navigator.share({files:[pdfFile], title:nombre}).then(() => cerrar(), err => {
+          if(err && err.name === 'AbortError') return;
+          abrirBlob();
+          cerrar();
+        });
+      }
+    };
+    document.body.appendChild(ov);
+    const b = ov.querySelector('[data-pdfop="share"], [data-pdfop="abrir"]');
+    if(b) b.focus();
+  });
+}
+
+async function imprimirHtml(html, bth, inicio, sel, firmaLocal){
+  const nombre = 'Informe B-T-H-' + bth + ' ' + fechaInforme(inicio).replace(/\//g, '-');
+  if(esIOS() && esStandalone() && sel){
+    try{
+      const pdfBlob = await generarInformePDF(sel, firmaLocal);
+      const pdfFile = new File([pdfBlob], nombre + '.pdf', {type:'application/pdf'});
+      if(navigator.canShare && navigator.canShare({files:[pdfFile]})){
+        try{ await navigator.share({files:[pdfFile], title:nombre}); return; }
+        catch(e){
+          if(e && e.name === 'AbortError') return;
+          await mostrarModalPdf(pdfBlob, pdfFile, nombre);
+          return;
+        }
+      }
+      const url = URL.createObjectURL(pdfBlob);
+      const a = document.createElement('a'); a.href = url; a.download = nombre + '.pdf'; a.target = '_blank';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      return;
+    }catch(e){
+      await mostrarAviso('No se pudo generar el PDF (' + (e && e.message || 'error') + ').');
+      return;
+    }
+  }
   const prev = $('#printInforme'); if(prev) prev.remove();
   const div = document.createElement('div'); div.id = 'printInforme'; div.className = 'print-only';
   div.innerHTML = html; document.body.appendChild(div);
   // Las imágenes (logo y firma) tienen que estar cargadas antes de abrir el diálogo de impresión.
   await Promise.all([...div.querySelectorAll('img')].map(im => im.decode ? im.decode().catch(() => {}) : null));
   const titulo = document.title;
-  document.title = 'Informe B-T-H-' + bth + ' ' + fechaInforme(inicio).replace(/\//g, '-');
+  document.title = nombre;
   // El bloque queda oculto en pantalla hasta la próxima impresión: algunos navegadores móviles disparan afterprint antes de terminar.
-  window.addEventListener('afterprint', () => { document.title = titulo; }, {once:true});
+  let restaurado = false;
+  const restaurar = () => { if(!restaurado){ restaurado = true; document.title = titulo; } };
+  window.addEventListener('afterprint', restaurar, {once:true});
+  setTimeout(restaurar, 60000);
   window.print();
 }
 async function imprimirInforme(){
@@ -999,19 +1896,19 @@ async function imprimirInforme(){
     if(S.sop.sel !== id) return;
     if(!(S.sop.vistos[firma.fileId] && S.sop.vistos[firma.fileId].datos)){ S.sop.error = S.sop.error || 'No se pudo cargar la firma: probá de nuevo.'; return render(); }
   }
-  await imprimirHtml(informeHTML(sel), sel.BTH, sel.INICIO);
+  await imprimirHtml(informeHTML(sel), sel.BTH, sel.INICIO, sel, firma && S.sop.vistos[firma.fileId]);
 }
 async function imprimirForm(){
   if(!S.form || !bthListo(S.form) || !S.form.tipo) return;
   const {sel, firma} = formAInforme(S.form);
-  await imprimirHtml(informeHTML(sel, firma), sel.BTH, sel.INICIO);
+  await imprimirHtml(informeHTML(sel, firma), sel.BTH, sel.INICIO, sel, firma);
 }
 async function imprimirCerrado(id){
   const guardado = await kvLeer('informe:' + id).catch(() => null);
-  if(!guardado){ alert('El informe de este trabajo no está guardado en este celular.'); return; }
+  if(!guardado){ await mostrarAviso('El informe de este trabajo no está guardado en este celular.'); return; }
   const m = S.mios.find(x => x.id === id);
   const sel = Object.assign({}, guardado.sel, m ? {ESTADO: m.estado} : {});
-  await imprimirHtml(informeHTML(sel, guardado.firma), sel.BTH, sel.INICIO);
+  await imprimirHtml(informeHTML(sel, guardado.firma), sel.BTH, sel.INICIO, sel, guardado.firma);
 }
 function agregarNotaCerrado(id){
   const m = S.mios.find(x => x.id === id);
@@ -1025,7 +1922,7 @@ function agregarNotaCerrado(id){
   ov.querySelector('#notaCancel').onclick = () => ov.remove();
   ov.querySelector('#notaOk').onclick = async () => {
     const texto = (ov.querySelector('#notaTxt').value || '').trim();
-    if(!texto){ alert('Escribí la nota antes de guardar.'); return; }
+    if(!texto){ await mostrarAviso('Escribí la nota antes de guardar.'); return; }
     const creado = ahora(), nombre = (S.sesion && (S.sesion.nombre || S.sesion.usuario)) || '';
     const linea = `[Nota ${fechaCorta(creado)} · ${nombre}] ${texto}`;
     ov.remove();
@@ -1041,18 +1938,105 @@ function agregarNotaCerrado(id){
   document.body.appendChild(ov);
   ov.querySelector('#notaTxt').focus();
 }
+function liberarSopVistos(){
+  Object.values(S.sop.vistos || {}).forEach(v => { if(v && v.urlBlob) URL.revokeObjectURL(v.urlBlob); });
+  S.sop.vistos = {};
+}
+const VER_PARTE_BYTES = 6 * 1024 * 1024;
+const VER_MAX_GRANDE = 80 * 1024 * 1024;
 function archivoSopHTML(a){
   const v = S.sop.vistos[a.fileId];
-  const cont = !v ? `<button data-ver="${esc(a.fileId)}">Ver ${esc(a.tipo)} (${Math.round(a.bytes / 1024)} KB)</button>` : v === 'cargando' ? '<button disabled>Cargando…</button>' :
-    !/^(image|video)\/[a-z0-9.+-]+$/.test(v.mime || '') ? '<p class="hint">Formato no previsualizable.</p>' :
-    v.mime.startsWith('video') ? `<video controls playsinline src="data:${v.mime};base64,${v.datos}"></video>` : `<img src="data:${v.mime};base64,${v.datos}" alt="">`;
+  const urlDrive = (v && typeof v === 'object' && v.urlDrive) || a.urlDrive || '';
+  const linkDrive = urlDrive ? `<a class="drivelink" target="_blank" rel="noopener" href="${esc(urlDrive)}">Abrir en Drive</a>` : '';
+  const esVid = a.tipo === 'video' || (v && typeof v === 'object' && String(v.mime || '').startsWith('video'));
+  let cont;
+  if(!v){
+    cont = `<button data-ver="${esc(a.fileId)}">Ver ${esc(a.tipo)} (${Math.round((a.bytes || 0) / 1024)} KB)</button>${esVid ? linkDrive : ''}`;
+  } else if(v === 'cargando'){
+    cont = '<button disabled>Cargando…</button>';
+  } else if(v.cargandoGrande){
+    const pct = Math.min(99, Math.max(0, Math.round(v.progreso || 0)));
+    cont = `<button disabled>Cargando… ${pct}%</button>${linkDrive}`;
+  } else if(v.muyGrande){
+    const bytes = Number(v.bytes) || 0;
+    const mb = bytes ? (bytes / 1048576).toFixed(1) : '';
+    const puedeCargar = bytes > 0 && bytes <= VER_MAX_GRANDE;
+    cont = (puedeCargar
+      ? `<button data-vergrande="${esc(a.fileId)}">Cargar video acá (${mb} MB)</button>`
+      : `<p class="hint">Video grande${mb ? ' (' + mb + ' MB)' : ''}: se reproduce desde Drive.</p>`)
+      + (linkDrive || (!puedeCargar ? '<p class="hint">Sin enlace a Drive disponible.</p>' : ''));
+  } else if(!/^(image|video)\/[a-z0-9.+-]+$/.test(v.mime || '')){
+    cont = `<p class="hint">Formato no previsualizable.</p>${linkDrive}`;
+  } else if(v.mime.startsWith('video')){
+    const src = v.urlBlob || (v.datos ? `data:${v.mime};base64,${v.datos}` : '');
+    cont = `<video controls playsinline src="${src}" data-vidfile="${esc(a.fileId)}"></video><div class="hint warn" data-viderr="${esc(a.fileId)}" style="display:none">Este navegador no puede reproducir este códec de video. Abrilo en Drive.</div>${linkDrive}`;
+  } else {
+    cont = `<img src="data:${v.mime};base64,${v.datos}" alt="">`;
+  }
   return `<div class="ga">${cont}${esc(rotuloFoto(a.clave.replace(/x[0-9]+$/, '')))}${/x[0-9]+$/.test(a.clave) ? ' (adicional)' : ''}${a.capturado ? ' · ' + fechaCorta(a.capturado) : ''}</div>`;
 }
 async function verVarios(ids){ for(const id of ids) if(!S.sop.vistos[id]) await verArchivo(id); }
 async function verArchivo(fileId){
+  const prev = S.sop.vistos[fileId];
+  if(prev && prev.urlBlob) URL.revokeObjectURL(prev.urlBlob);
   S.sop.vistos[fileId] = 'cargando'; render();
-  try{ const r = await api('ver', {fileId}); S.sop.vistos[fileId] = {mime:r.mime, datos:r.datos}; }
-  catch(e){ delete S.sop.vistos[fileId]; if(e.sesionVencida) return cerrarSesion(); S.sop.error = e.message; }
+  try{
+    const r = await api('ver', {fileId});
+    if(r.muyGrande){
+      S.sop.vistos[fileId] = {muyGrande:true, mime:r.mime || '', urlDrive:r.urlDrive || '', bytes:r.bytes || 0};
+    } else if(r.datos && String(r.mime || '').startsWith('video')){
+      const urlBlob = URL.createObjectURL(b64ABlob(r.datos, r.mime));
+      S.sop.vistos[fileId] = {mime:r.mime, urlBlob, urlDrive:r.urlDrive || '', bytes:r.bytes || 0};
+    } else {
+      S.sop.vistos[fileId] = {mime:r.mime, datos:r.datos, urlDrive:r.urlDrive || '', bytes:r.bytes || 0};
+    }
+  }catch(e){ delete S.sop.vistos[fileId]; if(e.sesionVencida) return cerrarSesion(); S.sop.error = e.message; }
+  render();
+}
+async function verArchivoGrande(fileId){
+  const actual = S.sop.vistos[fileId];
+  if(!actual || typeof actual !== 'object' || actual.cargandoGrande) return;
+  const totalIni = Number(actual.bytes) || 0;
+  if(totalIni > VER_MAX_GRANDE){
+    S.sop.error = 'El video supera los 80 MB: abrilo en Drive.';
+    render(); return;
+  }
+  const meta = {muyGrande:true, cargandoGrande:true, progreso:0, mime:actual.mime || 'video/mp4', urlDrive:actual.urlDrive || '', bytes:totalIni};
+  S.sop.vistos[fileId] = meta;
+  S.sop.error = '';
+  render();
+  try{
+    const partes = [];
+    let inicio = 0, total = totalIni, mime = meta.mime || 'video/mp4', urlDrive = meta.urlDrive || '';
+    while(total === 0 || inicio < total){
+      const largo = total ? Math.min(VER_PARTE_BYTES, total - inicio) : VER_PARTE_BYTES;
+      const r = await api('ver', {fileId, inicio, largo}, 90000);
+      if(S.sop.vistos[fileId] !== meta) return;
+      if(r.mime) mime = r.mime;
+      if(r.urlDrive) urlDrive = r.urlDrive;
+      if(r.bytes) total = Number(r.bytes);
+      if(!r.datos) throw new Error('El servidor no devolvió los datos de esta parte del video.');
+      const parte = b64ABlob(r.datos, mime);
+      if(!parte.size) throw new Error('La parte descargada del video llegó vacía.');
+      partes.push(parte);
+      inicio += parte.size;
+      if(r.completo || (total && inicio >= total) || parte.size < largo) break;
+      meta.progreso = total ? Math.min(99, Math.round(100 * inicio / total)) : 0;
+      meta.bytes = total;
+      render();
+    }
+    if(S.sop.vistos[fileId] !== meta) return;
+    const mimeFinal = String(mime || '').startsWith('video/') ? mime : 'video/mp4';
+    const blob = new Blob(partes, {type: mimeFinal});
+    const urlBlob = URL.createObjectURL(blob);
+    S.sop.vistos[fileId] = {mime:mimeFinal, urlBlob, urlDrive, bytes:total || blob.size};
+  }catch(e){
+    if(e && e.sesionVencida) return cerrarSesion();
+    if(S.sop.vistos[fileId] === meta){
+      S.sop.vistos[fileId] = {muyGrande:true, mime:meta.mime, urlDrive:meta.urlDrive, bytes:meta.bytes};
+    }
+    S.sop.error = (e && e.message) || 'No se pudo cargar el video.';
+  }
   render();
 }
 async function resolver(resultado){
@@ -1065,17 +2049,26 @@ async function resolver(resultado){
 function bind(){
   $$('[data-act]').forEach(b => b.onclick = ev => { ev.preventDefault(); accion(b.dataset.act); });
   const pin = $('#lgPin'); if(pin) pin.onkeydown = e => { if(e.key === 'Enter') ingresar(); };
-  $$('[data-sel]').forEach(b => b.onclick = () => { S.sop.sel = b.dataset.sel; S.sop.error = ''; render(); });
+  $$('[data-sel]').forEach(b => b.onclick = () => {
+    S.sop.sel = b.dataset.sel; S.sop.error = ''; render();
+    if(window.innerWidth <= 760){ const det = $('.valgrid .det'); if(det) det.scrollIntoView({behavior:'smooth', block:'start'}); }
+  });
   $$('[data-ver]').forEach(b => b.onclick = () => verArchivo(b.dataset.ver));
+  $$('[data-vergrande]').forEach(b => b.onclick = () => verArchivoGrande(b.dataset.vergrande));
   $$('[data-verpunto]').forEach(b => b.onclick = () => verVarios(b.dataset.verpunto.split(',')));
+  $$('video[data-vidfile]').forEach(v => v.onerror = () => { const err = document.querySelector(`[data-viderr="${v.dataset.vidfile}"]`); if(err) err.style.display = 'block'; });
   $$('[data-abrir]').forEach(b => b.onclick = () => abrirCaso(b.dataset.abrir));
   $$('[data-pdf]').forEach(b => b.onclick = () => imprimirCerrado(b.dataset.pdf));
   $$('[data-nota]').forEach(b => b.onclick = () => agregarNotaCerrado(b.dataset.nota));
   $$('[data-descartar]').forEach(b => b.onclick = async () => {
-    if(!confirm('¿Descartar este trabajo? Nunca se guardó: se pierde lo cargado en el celular.')) return;
-    await kvBorrar('caso:' + b.dataset.descartar); S.casos = S.casos.filter(c => c.id !== b.dataset.descartar); guardarJSON('casos', S.casos); render();
+    if(!(await pedirConfirm('¿Descartar este trabajo? Nunca se guardó: se pierde lo cargado en el celular.', 'Descartar', 'Cancelar'))) return;
+    const id = b.dataset.descartar;
+    const viejo = await kvLeer('caso:' + id).catch(() => null);
+    await kvBorrar('caso:' + id);
+    if(viejo && viejo.cap) await borrarBlobsSiLibres(Object.values(viejo.cap).map(c => c && c.blobKey), id, false);
+    S.casos = S.casos.filter(c => c.id !== id); guardarJSON('casos', S.casos); render();
   });
-  $$('[data-extra]').forEach(b => b.onclick = () => elegirFoto(nuevaExtra(b.dataset.extra), b.dataset.extra));
+  $$('button[data-extra]').forEach(b => b.onclick = () => elegirFoto(nuevaExtra(b.dataset.extra), b.dataset.extra));
   $$('[data-quitar]').forEach(b => b.onclick = () => quitarExtra(b.dataset.quitar));
   $$('.pills[data-campo]').forEach(p => p.querySelectorAll('button').forEach(b => b.onclick = () => { S.form[p.dataset.campo] = b.dataset.v; render(); guardarBorrador(); }));
   $$('.pills[data-tipo]').forEach(p => p.querySelectorAll('button').forEach(b => b.onclick = () => { S.form.tipo = b.dataset.v; render(); guardarBorrador(); }));
@@ -1084,9 +2077,21 @@ function bind(){
     // En un punto opcional, tocar la opción marcada la desmarca: queda sin revisar.
     if(it && it.opcional && S.form.r[k] === b.dataset.v) Reflect.deleteProperty(S.form.r, k); else S.form.r[k] = b.dataset.v;
     render(); guardarBorrador(); }));
-  $$('[data-foto]').forEach(b => b.onclick = () => elegirFoto(b.dataset.foto, b.dataset.item));
+  $$('button[data-foto]').forEach(b => b.onclick = () => elegirFoto(b.dataset.foto, b.dataset.item));
   $$('[data-ej]').forEach(b => b.onclick = ev => { ev.preventDefault(); verEjemplo(b.dataset.ej, b.dataset.ejt); });
-  $$('[data-video]').forEach(b => b.onclick = () => elegirVideo(b.dataset.video, b.dataset.item));
+  $$('button[data-video]').forEach(b => b.onclick = () => elegirVideo(b.dataset.video, b.dataset.item));
+  $$('[data-direct-foto]').forEach(inp => inp.onchange = () => {
+    const file = inp.files && inp.files[0]; inp.value = '';
+    if(file) procesarFotoArchivo(inp.dataset.directFoto, inp.dataset.item, file, false);
+  });
+  $$('[data-direct-video]').forEach(inp => inp.onchange = () => {
+    const file = inp.files && inp.files[0]; inp.value = '';
+    if(file) procesarVideoArchivo(inp.dataset.directVideo, inp.dataset.item, file);
+  });
+  $$('[data-direct-extra]').forEach(inp => inp.onchange = () => {
+    const file = inp.files && inp.files[0]; inp.value = '';
+    if(file) procesarFotoArchivo(nuevaExtra(inp.dataset.directExtra), inp.dataset.directExtra, file, false);
+  });
   $$('[data-rep]').forEach(i => i.onchange = () => {
     const s = new Set(S.form.repuestos); i.checked ? s.add(i.dataset.rep) : s.delete(i.dataset.rep);
     S.form.repuestos = REPUESTOS.filter(x => s.has(x)); refrescarProgreso();
@@ -1094,6 +2099,11 @@ function bind(){
   $$('[data-f]').forEach(i => {
     const k = i.dataset.f;
     i.oninput = () => {
+      if(k === 'kgFantasma' || k === 'kgFantasmaFin'){
+        const v = i.value.replace(/\D/g, '');
+        if(i.value !== v) i.value = v;
+        S.form[k] = v; return refrescarProgreso();
+      }
       if(k !== 'bth'){ S.form[k] = i.value; return refrescarProgreso(); }
       const antes = bthListo(S.form), v = i.value.replace(/\D/g, '');
       if(v === S.form.bth){ i.value = v; return; }
@@ -1106,10 +2116,12 @@ function bind(){
 }
 async function accion(a){
   if(a === 'login') return ingresar();
-  if(a === 'salir'){ if(S.pendientes && !confirm('Hay envíos pendientes. Se envían cuando vuelvas a ingresar. ¿Cerrar sesión?')) return; return cerrarSesion(); }
+  if(a === 'salir'){ if(S.pendientes && !(await pedirConfirm('Hay envíos pendientes. Se envían cuando vuelvas a ingresar. ¿Cerrar sesión?', 'Cerrar sesión', 'Cancelar'))) return; return cerrarSesion(); }
   if(a === 'nuevoPrev' || a === 'nuevoInst'){ nuevoForm(a === 'nuevoPrev' ? 'PREVENTIVO' : 'INSTALACION'); render(); window.scrollTo(0, 0); return; }
-  if(a === 'volver'){ clearTimeout(borradorT); clearTimeout(bthTimer); bthSeq++; await kvGuardar('caso:' + S.form.id, S.form).catch(avisoAlmacenamiento); resumenCaso(); S.pant = 'lista'; S.form = null; return render(); }
+  if(a === 'volver'){ clearTimeout(borradorT); clearTimeout(bthTimer); bthSeq++; await kvGuardar('caso:' + S.form.id, S.form).catch(avisoAlmacenamiento); resumenCaso(); liberarPreviews(); S.pant = 'lista'; S.form = null; return render(); }
   if(a === 'buscarbth'){ clearTimeout(bthTimer); return buscarBth(); }
+  if(a === 'reintentargps'){ tomarGps(); return; }
+  if(a === 'cerrariosbanner'){ S.iosBannerOculto = true; guardarJSON('iosBannerOculto', true); return render(); }
   if(a === 'verfalta'){ S.err = faltantes(); render(); const e = $('.errors'); if(e) e.scrollIntoView({block:'center'}); return; }
   if(a === 'bthnuevo'){ S.form.bthInfo = {tolva:'', cam:false, nuevo:true}; pintarBthEstado(); guardarBorrador(); return; }
   if(a === 'borrarfirma'){ Object.assign(S.form, {firma:null, firmaHora:null, firmaNA:null, firmaAviso:false}); render(); guardarBorrador(); return; }
@@ -1124,12 +2136,18 @@ async function accion(a){
 
 /* ---------- Arranque ---------- */
 function pintarRed(){
-  if(S.pant === 'lista' && !S.form) return render();
+  if(S.sesion && S.sesion.rol === 'TECNICO' && S.pant === 'lista' && !S.form) return render();
   const n = $('.appbar .net'); if(n) n.outerHTML = S.red ? '<span class="net">con datos</span>' : '<span class="net off">sin señal</span>';
-  contarCola();
+  if(S.sesion && S.sesion.rol === 'TECNICO') contarCola();
 }
 window.addEventListener('online', () => { S.red = true; procesarCola(true); refrescarMios(); pintarRed(); });
 window.addEventListener('offline', () => { S.red = false; pintarRed(); });
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'visible'){ S.red = navigator.onLine; procesarCola(); refrescarMios(); pintarRed(); }
+});
+window.addEventListener('pageshow', () => { S.red = navigator.onLine; procesarCola(); refrescarMios(); pintarRed(); });
+window.addEventListener('resize', () => { clearTimeout(sigResizeT); sigResizeT = setTimeout(reajustarFirma, 150); });
+window.addEventListener('orientationchange', () => { clearTimeout(sigResizeT); sigResizeT = setTimeout(reajustarFirma, 250); });
 // Pide que el sistema no borre lo guardado en el celular (iOS puede vaciarlo si no se usa).
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 setInterval(() => { if(navigator.onLine) procesarCola(); }, 30000);

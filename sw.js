@@ -1,5 +1,5 @@
 // Guarda la web en el celular para que abra sin señal. Los pedidos a Apps Script no pasan por la caché.
-const CACHE = 'preventivo-v37';
+const CACHE = 'preventivo-v38';
 const ARCHIVOS = ['./', 'index.html', 'estilos.css', 'config.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'favicon.png', 'logo-corvus.png', 'logo-corvus-blanco.png', 'ejemplos/caja-interior.jpg', 'ejemplos/pines-celda.jpg', 'ejemplos/pulsador.jpg'];
 
 self.addEventListener('install', e => {
@@ -19,10 +19,16 @@ self.addEventListener('fetch', e => {
     .then(r => r || (e.request.mode === 'navigate' ? caches.match('index.html') : undefined));
   // no-cache: GitHub Pages manda max-age=600 y sin esto el navegador sirve hasta 10 min la versión vieja; revalida con ETag, así que si no cambió no baja nada.
   const pedido = e.request.mode === 'navigate' ? fetch(url.href, { cache: 'no-cache' }) : fetch(e.request, { cache: 'no-cache' });
+  let escribirCache = Promise.resolve();
   const red = pedido.then(r => {
-    if (r.ok && r.type === 'basic') { const copia = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copia)); return r; }
+    if (r.ok && r.type === 'basic') {
+      const copia = r.clone();
+      escribirCache = caches.open(CACHE).then(c => c.put(e.request, copia)).catch(() => {});
+      return r;
+    }
     return copiaGuardada().then(c => c || r);
   });
+  e.waitUntil(red.then(() => escribirCache, () => {}));
   const lenta = new Promise(res => setTimeout(res, 4000)).then(copiaGuardada);
   e.respondWith(Promise.race([red.catch(copiaGuardada), lenta.then(c => c || red)])
     .then(r => r || red).catch(() => new Response('Sin conexión', { status: 503 })));

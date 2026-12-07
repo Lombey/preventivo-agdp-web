@@ -98,7 +98,7 @@ const REPUESTOS = ['Cargador','Sensor','Cable de alimentación','Cable de celdas
 const S = {
   sesion: leerJSON('sesion'), pant: 'lista', form: null, err: [], loginErr: '', cargando: false,
   red: navigator.onLine, mios: leerJSON('mios') || [], casos: leerJSON('casos') || [], pendientes: 0, pendKb: 0, colaError: '',
-  subidaProg: null, procClave: null, iosBannerOculto: !!leerJSON('iosBannerOculto'),
+  subidaProg: null, subidaActual: null, colaIdx: {}, colaClaveIdx: {}, procClave: null, iosBannerOculto: !!leerJSON('iosBannerOculto'),
   sop: {lista: [], sel: null, error: '', cargando: false, vistos: {}, imprimiendo: false},
 };
 
@@ -136,6 +136,100 @@ const blobAB64 = blob => new Promise((res, rej) => {
   };
   r.readAsDataURL(blob);
 });
+const fmtMb = bytes => (Math.max(0, Number(bytes) || 0) / 1048576).toFixed(1).replace('.', ',');
+function fmtEta(ms){
+  if(!ms || !isFinite(ms) || ms <= 0) return '';
+  const seg = Math.round(ms / 1000);
+  if(seg < 45) return seg + ' s';
+  return Math.max(1, Math.round(seg / 60)) + ' min';
+}
+const horaCorta = ms => { const d = new Date(ms); return isNaN(d) ? '' : d.toLocaleTimeString('es-AR', {hour:'2-digit', minute:'2-digit', hour12:false}); };
+function extDeMime(mime){
+  const m = String(mime || '').toLowerCase();
+  if(m.includes('quicktime')) return '.mov';
+  if(m.includes('webm')) return '.webm';
+  if(m.includes('jpeg') || m.includes('jpg')) return '.jpg';
+  if(m.includes('png')) return '.png';
+  return '.mp4';
+}
+function fechaArchivo(iso){
+  const d = iso ? new Date(iso) : new Date(), dt = isNaN(d) ? new Date() : d;
+  const p = n => String(n).padStart(2, '0');
+  return dt.getFullYear() + p(dt.getMonth() + 1) + p(dt.getDate()) + '-' + p(dt.getHours()) + p(dt.getMinutes());
+}
+function nombreArchivoCopia(bth, clave, iso, mime){
+  return `${bth ? 'B-T-H-' + bth : 'equipo'}_${clave || 'archivo'}_${fechaArchivo(iso)}${extDeMime(mime)}`;
+}
+function descargarBlob(blob, nombre){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = nombre; a.target = '_blank';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+const copiasCache = new Map();
+function clavesCopiaActivas(){
+  const activas = new Set();
+  if(S.form && S.form.cap){
+    Object.values(S.form.cap).forEach(c => { if(c && c.blobKey) activas.add(c.blobKey); });
+  }
+  if(panelPendOv && panelPendItems){
+    panelPendItems.forEach(x => { if(x && x.blobKey) activas.add(x.blobKey); });
+  }
+  return activas;
+}
+function podarCopiasCache(){
+  const activas = clavesCopiaActivas();
+  for(const k of copiasCache.keys()){
+    if(!activas.has(k)) copiasCache.delete(k);
+  }
+}
+function precargarCopia(blobKey, nombre, mime, onListo){
+  if(!blobKey) return null;
+  const ex = copiasCache.get(blobKey);
+  if(ex){
+    if(ex.estado === 'listo' && onListo) onListo(ex);
+    else if(ex.promesa && onListo) ex.promesa.then(() => { if(copiasCache.get(blobKey) === ex && ex.estado === 'listo') onListo(ex); });
+    return ex;
+  }
+  const entry = {estado:'cargando', file:null, blob:null, nombre, promesa:null};
+  entry.promesa = blobLeer(blobKey).then(b => {
+    if(copiasCache.get(blobKey) !== entry){ entry.estado = 'descartado'; return; }
+    if(!b){ entry.estado = 'error'; return; }
+    const tipo = mime || b.type || 'application/octet-stream';
+    entry.blob = b;
+    entry.file = new File([b], nombre, {type: tipo});
+    entry.estado = 'listo';
+    if(onListo) onListo(entry);
+  }).catch(() => { entry.estado = 'error'; });
+  copiasCache.set(blobKey, entry);
+  return entry;
+}
+function compartirCopiaSync(blobKey, nombre, mime, btnEl){
+  if(!blobKey) return;
+  const entry = copiasCache.get(blobKey);
+  if(entry && entry.estado === 'listo' && entry.file){
+    if(navigator.canShare && navigator.canShare({files:[entry.file]})){
+      navigator.share({files:[entry.file]}).catch(err => {
+        if(err && err.name === 'AbortError') return;
+        descargarBlob(entry.blob || entry.file, entry.nombre);
+      });
+      return;
+    }
+    descargarBlob(entry.blob || entry.file, entry.nombre);
+    return;
+  }
+  if(btnEl) btnEl.textContent = 'Preparando…';
+  const e = precargarCopia(blobKey, nombre, mime, () => {
+    if(btnEl && btnEl.isConnected) btnEl.textContent = 'Compartir copia';
+  });
+  if(e && e.promesa) e.promesa.then(() => {
+    if(e.estado === 'error'){
+      if(btnEl && btnEl.isConnected) btnEl.textContent = 'Guardar copia';
+      mostrarAviso('No se encontró el archivo en este celular.');
+    }
+  });
+}
 
 /* ---------- Modales propios (sin alert/confirm nativos) ---------- */
 function mostrarAviso(msg, txtOk = 'Entendido'){
@@ -309,6 +403,7 @@ function liberarPreviewKey(blobKey){
 function liberarPreviews(){
   previewUrls.forEach(u => URL.revokeObjectURL(u));
   previewUrls.clear();
+  podarCopiasCache();
 }
 async function cargarPreviewsCaso(f){
   liberarPreviews();
@@ -318,6 +413,13 @@ async function cargarPreviewsCaso(f){
     const b = await blobLeer(c.blobKey).catch(() => null);
     if(b && S.form === f) setPreviewUrl(c.blobKey, b);
   }));
+  if(esIOS() && !puedeGrabarEnApp() && S.form === f){
+    Object.entries(f.cap).forEach(([clave, c]) => {
+      if(c && c.tipo === 'video' && c.blobKey){
+        precargarCopia(c.blobKey, nombreArchivoCopia(f.bth, clave, c.hora, c.mime), c.mime);
+      }
+    });
+  }
 }
 function fotoSrcDe(c){
   if(!c) return '';
@@ -330,15 +432,26 @@ function fotoSrcDe(c){
 }
 
 /* ---------- Servidor ---------- */
-async function api(accion, datos, ms){
+async function api(accion, datos, ms, signalExterno){
   if(!CFG.API_URL || CFG.API_URL.indexOf('http') !== 0) throw new Error('Falta configurar la URL del servidor.');
   // ms corta la espera: con señal débil el pedido puede quedar colgado minutos.
-  const ctl = ms ? new AbortController() : null, t = ms ? setTimeout(() => ctl.abort(), ms) : 0;
+  const ctl = (ms || signalExterno) ? new AbortController() : null, t = ms ? setTimeout(() => ctl.abort(), ms) : 0;
+  let onAbort = null;
+  if(signalExterno){
+    if(signalExterno.aborted) ctl.abort();
+    else {
+      onAbort = () => ctl.abort();
+      signalExterno.addEventListener('abort', onAbort, {once:true});
+    }
+  }
   let r;
   try{
     r = await fetch(CFG.API_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, signal: ctl ? ctl.signal : undefined,
       body: JSON.stringify(Object.assign({accion, token: S.sesion && S.sesion.token}, datos || {}))});
-  } finally { clearTimeout(t); }
+  } finally {
+    clearTimeout(t);
+    if(signalExterno && onAbort) signalExterno.removeEventListener('abort', onAbort);
+  }
   let j;
   try{ j = await r.json(); }
   catch(e){ const x = new Error('El servidor respondió con un error' + (r.status !== 200 ? ' (HTTP ' + r.status + ')' : '') + '. Se reintenta solo.'); x.servidor = true; throw x; }
@@ -353,14 +466,86 @@ const CHUNK_MIN = 256 * 1024;  // 256 KiB
 const CHUNK_MAX = 2 * 1024 * 1024; // 2 MiB
 const CHUNK_INIT = 1024 * 1024; // 1 MiB
 let procesando = false;
+let colaPromesa = null, colaCtl = null, pausaPedida = false;
+let pausaCola = Promise.resolve(), pausaActivas = 0;
+let wakeLockSentinel = null, wakeLockGen = 0, wakeLockPendiente = false, subiendoChunked = false;
+
+async function pedirWakeLock(){
+  if(!('wakeLock' in navigator) || wakeLockSentinel || wakeLockPendiente || !subiendoChunked || pausaPedida || document.visibilityState !== 'visible') return;
+  const gen = wakeLockGen;
+  wakeLockPendiente = true;
+  try{
+    const s = await navigator.wakeLock.request('screen');
+    wakeLockPendiente = false;
+    if(gen !== wakeLockGen || !subiendoChunked || pausaPedida || document.visibilityState !== 'visible'){
+      s.release().catch(() => {});
+      return;
+    }
+    wakeLockSentinel = s;
+    s.addEventListener('release', () => { if(wakeLockSentinel === s) wakeLockSentinel = null; });
+  }catch(_){ wakeLockPendiente = false; }
+}
+function liberarWakeLock(){
+  wakeLockGen++;
+  const s = wakeLockSentinel;
+  wakeLockSentinel = null;
+  if(s) s.release().catch(() => {});
+}
+function conColaPausada(fn){
+  pausaActivas++;
+  pausaPedida = true;
+  if(colaCtl) colaCtl.abort();
+  liberarWakeLock();
+  const prev = pausaCola;
+  const run = prev.then(async () => {
+    if(colaPromesa){ try{ await colaPromesa; }catch(_){} }
+    return await fn();
+  }).finally(() => {
+    pausaActivas--;
+    if(pausaActivas === 0){
+      pausaPedida = false;
+      procesarCola();
+    }
+  });
+  pausaCola = run.catch(() => {});
+  return run;
+}
+function bthDeCaso(id){
+  if(S.form && S.form.id === id && S.form.bth) return S.form.bth;
+  const m = S.mios.find(x => x.id === id);
+  if(m && m.bth) return m.bth;
+  const c = S.casos.find(x => x.id === id);
+  return (c && c.bth) || '';
+}
+function indexarCola(xs){
+  const idx = {}, claveIdx = {};
+  (xs || []).forEach(x => {
+    if(x && x.tipo === 'archivo' && x.payload && x.payload.clave){
+      const ck = x.id + '|' + x.payload.clave;
+      claveIdx[ck] = true;
+      const full = ck + '|' + (x.payload.capturado || '');
+      idx[full] = {k: x.k, offset: Number(x.offset) || 0, bytes: Number(x.bytes) || ((x.kb || 1) * 1024), error: x.error || '', proximo: x.proximo || 0};
+    }
+  });
+  S.colaIdx = idx;
+  S.colaClaveIdx = claveIdx;
+}
 function pintarSyncbar(){
   const sb = $('#syncbar');
-  if(sb){ sb.outerHTML = syncbarHTML(); const b = $('#syncbar [data-act]'); if(b) b.onclick = ev => { ev.preventDefault(); accion(b.dataset.act); }; }
+  if(sb){
+    sb.outerHTML = syncbarHTML();
+    const n = $('#syncbar');
+    if(n) n.onclick = ev => { ev.preventDefault(); accion(n.dataset.act); };
+  }
 }
 async function contarCola(){
   const xs = await colaTodos();
   S.pendientes = xs.length; S.pendKb = xs.reduce((a, x) => a + (x.kb || 1), 0);
+  indexarCola(xs);
   pintarSyncbar();
+  if(S.pant === 'form' && S.form) pintarEstadosCapturas();
+  refrescarPanelPendientesSiAbierto(xs);
+  return xs;
 }
 // Espera tras un error del servidor: 30 s, 1, 2, 4… minutos, hasta 30 min. Evita resubir un video entero cada 30 s.
 const esperaTrasError = n => Math.min(30 * 60000, 30000 * Math.pow(2, Math.max(0, n - 1)));
@@ -368,9 +553,15 @@ const ajustarChunkBytes = n => {
   const v = Math.floor((Number(n) || CHUNK_INIT) / CHUNK_GRAN) * CHUNK_GRAN;
   return Math.max(CHUNK_MIN, Math.min(CHUNK_MAX, v || CHUNK_MIN));
 };
-const colaActualizarSeguro = item => colaActualizar(item).catch(e => {
-  console.warn('No se pudo actualizar progreso en cola:', e);
-});
+function colaActualizarSeguro(item){
+  if(!item || item.k === undefined || item.k === null) return Promise.resolve();
+  return idb('cola', 'readwrite', st => {
+    const g = st.get(item.k);
+    g.onsuccess = () => { if(g.result) st.put(item); };
+  }).catch(e => {
+    console.warn('No se pudo actualizar progreso en cola:', e);
+  });
+}
 async function subirArchivoChunked(item, blob){
   const total = blob.size;
   const metaChunk = {
@@ -380,14 +571,30 @@ async function subirArchivoChunked(item, blob){
   let chunkBytes = ajustarChunkBytes(item.chunkBytes || CHUNK_INIT);
   let offset = Math.max(0, Number(item.offset) || 0);
   let reinicios = 0, sinAvance = 0;
-  if(item.necesitaConsulta && item.sesionSubida){
-    S.subidaProg = Math.min(99, Math.round(100 * offset / total));
+  const muestrasVel = [];
+  const actualizarProg = (off, etaMs) => {
+    const pct = off >= total ? 100 : Math.min(99, Math.round(100 * off / total));
+    S.subidaProg = pct;
+    if(S.subidaActual && S.subidaActual.k === item.k){
+      S.subidaActual.offset = off;
+      S.subidaActual.pct = pct;
+      if(etaMs !== undefined) S.subidaActual.etaMs = etaMs;
+    }
+    const fk = item.id + '|' + item.payload.clave + '|' + (item.payload.capturado || '');
+    if(S.colaIdx[fk]){ S.colaIdx[fk].offset = off; S.colaIdx[fk].bytes = total; }
     pintarSyncbar();
+    if(S.pant === 'form' && S.form && S.form.id === item.id) pintarEstadosCapturas();
+    refrescarPanelPendientesProgreso();
+  };
+  if(item.necesitaConsulta && item.sesionSubida){
+    if(pausaPedida) return null;
+    actualizarProg(offset, 0);
+    colaCtl = new AbortController();
     try{
       const rc = await api('archivoChunk', {chunk: Object.assign({}, metaChunk, {
         total, sesionSubida: item.sesionSubida, consultar: true
-      })}, 30000);
-      if(rc.completo){ S.subidaProg = 100; pintarSyncbar(); return rc; }
+      })}, 30000, colaCtl.signal);
+      if(rc.completo){ actualizarProg(total, 0); return rc; }
       if(rc.recibido !== undefined){
         offset = Math.max(0, Number(rc.recibido) || 0);
         item.offset = offset;
@@ -395,7 +602,12 @@ async function subirArchivoChunked(item, blob){
       if(rc.sesionSubida) item.sesionSubida = rc.sesionSubida;
       item.necesitaConsulta = false;
       await colaActualizarSeguro(item);
+      actualizarProg(offset, 0);
     }catch(e){
+      if(pausaPedida){
+        if(item.sesionSubida){ item.necesitaConsulta = true; await colaActualizarSeguro(item); }
+        return null;
+      }
       if(e && e.reiniciarSubida){
         reinicios++;
         offset = 0; item.offset = 0; item.sesionSubida = null; item.necesitaConsulta = false;
@@ -414,6 +626,10 @@ async function subirArchivoChunked(item, blob){
     }
   }
   while(offset < total){
+    if(pausaPedida){
+      if(item.sesionSubida){ item.necesitaConsulta = true; await colaActualizarSeguro(item); }
+      return null;
+    }
     let tam = Math.min(chunkBytes, total - offset);
     if(offset + tam < total){
       tam = Math.max(CHUNK_GRAN, Math.floor(tam / CHUNK_GRAN) * CHUNK_GRAN);
@@ -423,13 +639,18 @@ async function subirArchivoChunked(item, blob){
     const ms = Math.max(45000, 30000 + Math.round(tam / 1024) * 45);
     const slice = blob.slice(offset, fin);
     const datos = await blobAB64(slice);
-    S.subidaProg = Math.min(99, Math.round(100 * offset / total));
-    pintarSyncbar();
+    if(pausaPedida){
+      if(item.sesionSubida){ item.necesitaConsulta = true; await colaActualizarSeguro(item); }
+      return null;
+    }
+    actualizarProg(offset);
+    colaCtl = new AbortController();
+    const t0 = Date.now();
     try{
       const r = await api('archivoChunk', {chunk: Object.assign({}, metaChunk, {
         total, offset, datos, sesionSubida: item.sesionSubida || ''
-      })}, ms);
-      if(r.completo){ S.subidaProg = 100; pintarSyncbar(); return r; }
+      })}, ms, colaCtl.signal);
+      if(r.completo){ actualizarProg(total, 0); return r; }
       const recibido = r.recibido !== undefined ? Number(r.recibido) : fin;
       if(recibido <= offset){
         sinAvance++;
@@ -445,6 +666,15 @@ async function subirArchivoChunked(item, blob){
         }
         continue;
       }
+      const dt = Math.max(1, Date.now() - t0);
+      muestrasVel.push({bytes: recibido - offset, ms: dt});
+      if(muestrasVel.length > 4) muestrasVel.shift();
+      let etaMs = 0;
+      if(muestrasVel.length >= 2){
+        const totB = muestrasVel.reduce((a, x) => a + x.bytes, 0);
+        const totMs = muestrasVel.reduce((a, x) => a + x.ms, 0);
+        if(totB > 0 && totMs > 0) etaMs = (total - recibido) / (totB / totMs);
+      }
       sinAvance = 0;
       chunkBytes = ajustarChunkBytes(chunkBytes * 2);
       offset = recibido;
@@ -453,7 +683,12 @@ async function subirArchivoChunked(item, blob){
       item.chunkBytes = chunkBytes;
       item.necesitaConsulta = false;
       await colaActualizarSeguro(item);
+      actualizarProg(offset, etaMs);
     }catch(e){
+      if(pausaPedida){
+        if(item.sesionSubida){ item.necesitaConsulta = true; await colaActualizarSeguro(item); }
+        return null;
+      }
       if(e && e.name === 'AbortError'){
         item.chunkBytes = Math.max(CHUNK_MIN, Math.floor(chunkBytes / 2 / CHUNK_GRAN) * CHUNK_GRAN || CHUNK_MIN);
         item.necesitaConsulta = !!item.sesionSubida;
@@ -482,86 +717,138 @@ async function subirArchivoChunked(item, blob){
   }
   return {ok: true, completo: true};
 }
-async function procesarCola(forzar){
-  if(procesando || guardando || !S.sesion || S.sesion.rol !== 'TECNICO') return;
+function procesarCola(forzar){
+  if(procesando || pausaPedida || !S.sesion || S.sesion.rol !== 'TECNICO') return colaPromesa || Promise.resolve();
   procesando = true;
-  const trabados = new Set(); // casos cuyo checklist no entró: sus archivos esperan
-  try{
-    for(const item of await colaTodos()){
-      if(trabados.has(item.id)) continue;
-      if(!forzar && item.proximo && item.proximo > Date.now()){ trabados.add(item.id); continue; }
-      try{
-        let r;
-        if(item.tipo === 'checklist'){
-          r = await api('checklist', {checklist: item.payload}, 60000 + (item.kb || 1) * 20);
-        } else if(item.tipo === 'nota'){
-          r = await api('nota', item.payload, 60000 + (item.kb || 1) * 20);
-        } else {
-          let blob = item.blob || null;
-          if(!blob && item.blobKey) blob = await blobLeer(item.blobKey).catch(() => null);
-          // Cola legacy (versión anterior): si quedó trabado un video grande en Base64 (ej. 16.9 MB), migrarlo a Blob y subirlo en bloques.
-          if(!blob && item.payload && item.payload.datos && (item.payload.datos.length * 3 / 4) > CHUNK_UMBRAL){
-            try{ blob = b64ABlob(item.payload.datos, item.payload.mime || 'video/mp4'); }
-            catch(e){ const err = new Error('No se pudo leer el archivo pendiente en la cola.'); err.lectura = true; throw err; }
-            const bk = blobKeyDe(item.id, item.payload.clave || 'arch');
-            await blobGuardar(bk, blob).then(async () => {
-              item.blobKey = bk; item.bytes = blob.size;
-              item.chunkBytes = item.chunkBytes || CHUNK_INIT;
-              const pl = Object.assign({}, item.payload); delete pl.datos; item.payload = pl;
-              await colaActualizarSeguro(item);
-            }).catch(() => {});
-          }
-          if(blob && blob.size > CHUNK_UMBRAL){
-            r = await subirArchivoChunked(item, blob);
+  const p = (async () => {
+    const trabados = new Set(); // casos cuyo checklist no entró: sus archivos esperan
+    try{
+      for(const snap of await colaTodos()){
+        if(pausaPedida) break;
+        const item = await idb('cola', 'readonly', s => s.get(snap.k)).catch(() => null);
+        if(!item) continue;
+        if(trabados.has(item.id)) continue;
+        if(!forzar && item.proximo && item.proximo > Date.now()){ trabados.add(item.id); continue; }
+        colaCtl = new AbortController();
+        try{
+          let r;
+          if(item.tipo === 'checklist'){
+            S.subidaActual = {k: item.k, id: item.id, bth: bthDeCaso(item.id), rotulo: 'datos del checklist', bytes: 0, offset: 0, pct: 0, etaMs: 0};
+            pintarSyncbar();
+            r = await api('checklist', {checklist: item.payload}, 60000 + (item.kb || 1) * 20, colaCtl.signal);
+          } else if(item.tipo === 'nota'){
+            S.subidaActual = {k: item.k, id: item.id, bth: bthDeCaso(item.id), rotulo: 'nota', bytes: 0, offset: 0, pct: 0, etaMs: 0};
+            pintarSyncbar();
+            r = await api('nota', item.payload, 60000 + (item.kb || 1) * 20, colaCtl.signal);
           } else {
-            const datos = (item.payload && item.payload.datos) || (blob ? await blobAB64(blob) : '');
-            if(!datos){ const x = new Error(item.blobKey ? 'Falta el archivo en este celular.' : 'Archivo vacío en la cola.'); x.servidor = true; throw x; }
-            const ms = 60000 + (item.kb || 1) * 20; // 1 min más 20 s por MB
-            r = await api('archivo', {archivo: Object.assign({}, item.payload, {datos})}, ms);
+            let blob = item.blob || null;
+            if(!blob && item.blobKey) blob = await blobLeer(item.blobKey).catch(() => null);
+            // Cola legacy (versión anterior): si quedó trabado un video grande en Base64 (ej. 16.9 MB), migrarlo a Blob y subirlo en bloques.
+            if(!blob && item.payload && item.payload.datos && (item.payload.datos.length * 3 / 4) > CHUNK_UMBRAL){
+              try{ blob = b64ABlob(item.payload.datos, item.payload.mime || 'video/mp4'); }
+              catch(e){ const err = new Error('No se pudo leer el archivo pendiente en la cola.'); err.lectura = true; throw err; }
+              const bk = blobKeyDe(item.id, item.payload.clave || 'arch');
+              await blobGuardar(bk, blob).then(async () => {
+                item.blobKey = bk; item.bytes = blob.size;
+                item.chunkBytes = item.chunkBytes || CHUNK_INIT;
+                const pl = Object.assign({}, item.payload); delete pl.datos; item.payload = pl;
+                await colaActualizarSeguro(item);
+              }).catch(() => {});
+            }
+            const totalBytes = (blob && blob.size) || item.bytes || ((item.kb || 1) * 1024);
+            const offIni = Math.max(0, Number(item.offset) || 0);
+            S.subidaActual = {
+              k: item.k, id: item.id, bth: bthDeCaso(item.id),
+              clave: item.payload && item.payload.clave,
+              rotulo: rotuloFoto((item.payload && item.payload.clave) || ''),
+              bytes: totalBytes, offset: offIni,
+              pct: totalBytes ? Math.min(99, Math.round(100 * offIni / totalBytes)) : 0,
+              etaMs: 0,
+            };
+            pintarSyncbar();
+            if(blob && blob.size > CHUNK_UMBRAL){
+              subiendoChunked = true;
+              pedirWakeLock();
+              try{ r = await subirArchivoChunked(item, blob); }
+              finally { subiendoChunked = false; liberarWakeLock(); }
+              if(pausaPedida || !r) break;
+            } else {
+              if(pausaPedida) break;
+              const datos = (item.payload && item.payload.datos) || (blob ? await blobAB64(blob) : '');
+              if(pausaPedida) break;
+              if(!datos){ const x = new Error(item.blobKey ? 'Falta el archivo en este celular.' : 'Archivo vacío en la cola.'); x.servidor = true; throw x; }
+              const ms = 60000 + (item.kb || 1) * 20; // 1 min más 20 s por MB
+              colaCtl = new AbortController();
+              r = await api('archivo', {archivo: Object.assign({}, item.payload, {datos})}, ms, colaCtl.signal);
+            }
           }
-        }
-        await colaBorrar(item.k).catch(e => { console.warn('No se pudo borrar ítem de cola:', e); });
-        if(item.blobKey) await borrarBlobSiLibre(item.blobKey, item.id);
-        actualizarMio(item.id, m => {
-          if(item.tipo === 'checklist'){ m.estado = r.estado || m.estado; m.bthValido = r.bthValido; }
-          else if(item.tipo === 'archivo'){ m.subidas = [...new Set((m.subidas || []).concat(item.payload.clave))]; if(r.estado) m.estado = r.estado; }
-        });
-        S.red = true; S.colaError = ''; S.subidaProg = null;
-      }catch(e){
-        S.subidaProg = null;
-        if(e && e.sesionVencida){ S.colaError = 'La sesión venció: ingresá de nuevo para terminar de enviar.'; cerrarSesion(false); break; }
-        if(e && e.timeout){
-          S.colaError = item.error || 'Señal lenta: se achica el bloque y reintenta solo.';
-          trabados.add(item.id);
-          continue;
-        }
-        if(e && e.name === 'AbortError'){
-          item.intentos = (item.intentos || 0) + 1;
-          item.error = 'Señal lenta: se reintenta solo.';
-          item.proximo = Date.now() + esperaTrasError(item.intentos);
+          await colaBorrar(item.k).catch(e => { console.warn('No se pudo borrar ítem de cola:', e); });
+          if(item.blobKey){
+            await borrarBlobSiLibre(item.blobKey, item.id);
+            if(!clavesCopiaActivas().has(item.blobKey)) copiasCache.delete(item.blobKey);
+          }
+          actualizarMio(item.id, m => {
+            if(item.tipo === 'checklist'){ m.estado = r.estado || m.estado; m.bthValido = r.bthValido; }
+            else if(item.tipo === 'archivo'){
+              m.subidas = [...new Set((m.subidas || []).concat(item.payload.clave))];
+              m.subidasHora = m.subidasHora || {};
+              if(item.payload && item.payload.capturado) m.subidasHora[item.payload.clave] = item.payload.capturado;
+              if(r.estado) m.estado = r.estado;
+            }
+          });
+          S.red = true; S.colaError = ''; S.subidaProg = null; S.subidaActual = null;
+        }catch(e){
+          S.subidaProg = null; S.subidaActual = null;
+          if(pausaPedida){
+            if(item.sesionSubida){ item.necesitaConsulta = true; await colaActualizarSeguro(item); }
+            break;
+          }
+          if(e && e.sesionVencida){ S.colaError = 'La sesión venció: ingresá de nuevo para terminar de enviar.'; cerrarSesion(false); break; }
+          if(e && e.timeout){
+            S.colaError = item.error || 'Señal lenta: se achica el bloque y reintenta solo.';
+            trabados.add(item.id);
+            continue;
+          }
+          if(e && e.name === 'AbortError'){
+            item.intentos = (item.intentos || 0) + 1;
+            item.error = 'Señal lenta: se reintenta solo.';
+            item.proximo = Date.now() + esperaTrasError(item.intentos);
+            await colaActualizarSeguro(item);
+            trabados.add(item.id);
+            S.colaError = item.error;
+            continue;
+          }
+          if(e && e.lectura){
+            item.intentos = (item.intentos || 0) + 1;
+            item.error = e.message || 'No se pudo leer el archivo del celular.';
+            item.proximo = Date.now() + esperaTrasError(item.intentos);
+            await colaActualizarSeguro(item);
+            trabados.add(item.id);
+            S.colaError = 'Un envío falló: ' + item.error;
+            continue;
+          }
+          if(!e || !e.servidor){ S.red = false; break; }        // sin conexión: se reintenta después
+          item.intentos = (item.intentos || 0) + 1; item.error = e.message; item.proximo = Date.now() + esperaTrasError(item.intentos);
           await colaActualizarSeguro(item);
           trabados.add(item.id);
-          S.colaError = item.error;
-          continue;
+          S.colaError = 'Un envío falló: ' + e.message;
         }
-        if(e && e.lectura){
-          item.intentos = (item.intentos || 0) + 1;
-          item.error = e.message || 'No se pudo leer el archivo del celular.';
-          item.proximo = Date.now() + esperaTrasError(item.intentos);
-          await colaActualizarSeguro(item);
-          trabados.add(item.id);
-          S.colaError = 'Un envío falló: ' + item.error;
-          continue;
-        }
-        if(!e || !e.servidor){ S.red = false; break; }        // sin conexión: se reintenta después
-        item.intentos = (item.intentos || 0) + 1; item.error = e.message; item.proximo = Date.now() + esperaTrasError(item.intentos);
-        await colaActualizarSeguro(item);
-        trabados.add(item.id);
-        S.colaError = 'Un envío falló: ' + e.message;
+        await contarCola();
       }
+    } finally {
+      procesando = false;
+      colaCtl = null;
+      colaPromesa = null;
+      subiendoChunked = false;
+      S.subidaProg = null;
+      S.subidaActual = null;
+      liberarWakeLock();
       await contarCola();
+      if(S.pant === 'lista') render();
     }
-  } finally { procesando = false; S.subidaProg = null; await contarCola(); if(S.pant === 'lista') render(); }
+  })();
+  colaPromesa = p;
+  return p;
 }
 function actualizarMio(id, fn){ const m = S.mios.find(x => x.id === id); if(m){ fn(m); guardarJSON('mios', S.mios); } }
 async function refrescarMios(){
@@ -593,7 +880,7 @@ function cerrarSesion(redibujar){
     resumenCaso();
   }
   S.sesion = null; try { localStorage.removeItem('sesion'); } catch(e){}
-  liberarPreviews(); liberarSopVistos();
+  liberarPreviews(); liberarSopVistos(); copiasCache.clear();
   S.pant = 'lista'; S.form = null; S.sop.sel = null;
   if(redibujar !== false) render();
 }
@@ -649,10 +936,184 @@ function appbar(titulo, volver){
   return `<div class="appbar">${b}<img class="marca" src="logo-corvus-blanco.png" alt="Corvus"><div class="titles"><div class="app-name">Preventivo AGDP${S.sesion ? ' · ' + esc(S.sesion.usuario) : ''}</div><div class="view-name">${titulo}</div></div>${red}</div>`;
 }
 function syncbarHTML(){
-  if(!S.pendientes) return `<div class="syncbar" id="syncbar"><span>Todo enviado</span><span>${S.colaError ? esc(S.colaError) : ''}</span></div>`;
-  const reintentar = S.colaError ? ' <button class="textbtn" style="padding:0" data-act="reintentar">Reintentar ahora</button>' : '';
-  const prog = S.subidaProg !== null && S.subidaProg !== undefined ? `enviando… ${S.subidaProg}%` : 'enviando…';
-  return `<div class="syncbar" id="syncbar"><span><b>${S.pendientes}</b> envíos pendientes · ${(S.pendKb/1024).toFixed(1)} MB</span><span>${S.colaError ? esc(S.colaError) + reintentar : S.red ? prog : 'esperando señal'}</span></div>`;
+  if(!S.pendientes){
+    return `<button type="button" id="syncbar" class="syncbar ok" data-act="pendientes"><span class="srow"><span>Todo enviado ✓</span>${S.colaError ? `<span>${esc(S.colaError)}</span>` : ''}</span></button>`;
+  }
+  const a = procesando && S.subidaActual;
+  if(a){
+    const pct = Math.max(0, Math.min(100, Number(a.pct) || 0));
+    const izq = `Subiendo ${esc(a.rotulo || 'archivo')}${a.bth ? ' · B-T-H-' + esc(a.bth) : ''}`;
+    const der = a.bytes > 0 ? `${fmtMb(a.offset)} / ${fmtMb(a.bytes)} MB` : `${S.pendientes} pendiente${S.pendientes === 1 ? '' : 's'}`;
+    let sub = '';
+    if(a.bytes > CHUNK_UMBRAL){
+      const eta = fmtEta(a.etaMs);
+      sub = `<span class="ssub">${pct}%${eta ? ' · faltan ~' + eta : ''} · si salís de la app, se pausa y sigue al volver</span>`;
+    }
+    return `<button type="button" id="syncbar" class="syncbar" data-act="pendientes"><span class="srow"><span>${izq}</span><span>${der}</span></span><span class="sbar"><span style="width:${pct}%"></span></span>${sub}</button>`;
+  }
+  const izq = `<b>${S.pendientes}</b> ${S.pendientes === 1 ? 'envío pendiente' : 'envíos pendientes'} · ${fmtMb(S.pendKb * 1024)} MB`;
+  const der = S.colaError ? esc(S.colaError) : S.red ? 'en espera' : 'esperando señal';
+  return `<button type="button" id="syncbar" class="syncbar warn" data-act="pendientes"><span class="srow"><span>${izq}</span><span>${der}</span></span><span class="ssub">tocá para ver</span></button>`;
+}
+
+/* ---------- Panel "Envíos pendientes" ---------- */
+let panelPendOv = null, panelPendItems = [];
+const esVideoItem = item => !!(item && item.tipo === 'archivo' && item.payload && (item.payload.tipo === 'video' || String(item.payload.mime || '').startsWith('video/')));
+function estadoPendItem(item){
+  if(procesando && S.subidaActual && S.subidaActual.k === item.k){
+    return 'subiendo ' + (S.subidaActual.pct || 0) + '%';
+  }
+  const prox = item.proximo && item.proximo > Date.now() ? ' · próximo intento ' + horaCorta(item.proximo) : '';
+  if(item.error) return item.error + prox;
+  if(!S.red) return 'esperando señal';
+  if(prox) return 'en espera' + prox;
+  return 'en espera';
+}
+function textoBotonCopia(blobKey){
+  const e = blobKey && copiasCache.get(blobKey);
+  if(e && e.estado === 'cargando') return 'Preparando…';
+  return 'Guardar copia';
+}
+function renderPanelPendientes(xs){
+  if(!panelPendOv) return;
+  panelPendItems = xs || [];
+  const archivos = panelPendItems.filter(x => x && x.tipo === 'archivo');
+  const livianos = panelPendItems.filter(x => x && x.tipo !== 'archivo').length;
+  // Precarga silenciosa de referencias Blob -> File para que "Guardar copia" llame share() de forma síncrona en iOS.
+  archivos.forEach(item => {
+    if(!item.blobKey) return;
+    const pl = item.payload || {};
+    const nombre = nombreArchivoCopia(bthDeCaso(item.id), pl.clave, pl.capturado, pl.mime);
+    precargarCopia(item.blobKey, nombre, pl.mime, () => {
+      if(!panelPendOv) return;
+      const b = panelPendOv.querySelector(`[data-pend-copia="${item.k}"]`);
+      if(b && b.textContent === 'Preparando…') b.textContent = 'Compartir copia';
+    });
+  });
+  let body = '';
+  if(!panelPendItems.length){
+    body = '<p class="hint" style="margin:0 0 12px">No hay envíos pendientes. Todo enviado ✓</p>';
+  } else {
+    body += '<button type="button" class="btn-main" style="margin:0 0 10px;width:100%" data-pend="reintentar">Reintentar ahora</button>';
+    if(archivos.length){
+      body += '<div class="pendlist">' + archivos.map(item => {
+        const pl = item.payload || {};
+        const bth = bthDeCaso(item.id);
+        const rotulo = rotuloFoto(pl.clave || '');
+        const bytes = Number(item.bytes) || ((item.kb || 1) * 1024);
+        const cerrado = !S.casos.some(c => c.id === item.id);
+        const puedeReemplazar = esVideoItem(item) && cerrado;
+        return `<div class="pendrow" data-pend-k="${esc(item.k)}"><div class="pendhead"><span><b>${bth ? 'B-T-H-' + esc(bth) + ' · ' : ''}${esc(rotulo)}</b></span><span>${fmtMb(bytes)} MB</span></div>` +
+          `<div class="pendmeta" data-pend-meta="${esc(item.k)}">${esc(estadoPendItem(item))}</div>` +
+          `<div class="pendacts">${item.blobKey ? `<button type="button" class="textbtn" data-pend-copia="${esc(item.k)}">${textoBotonCopia(item.blobKey)}</button>` : ''}${puedeReemplazar ? `<button type="button" class="textbtn" data-pend-reemplazar="${esc(item.k)}">Reemplazar video</button>` : ''}</div></div>`;
+      }).join('') + '</div>';
+    }
+    if(livianos){
+      body += `<div class="pendres">+ ${livianos} ${livianos === 1 ? 'dato' : 'datos'} de checklist (livianos)</div>`;
+    }
+  }
+  const cont = panelPendOv.querySelector('#pendBody');
+  if(cont) cont.innerHTML = body;
+}
+function refrescarPanelPendientesProgreso(){
+  if(!panelPendOv || !S.subidaActual) return;
+  const el = panelPendOv.querySelector(`[data-pend-meta="${S.subidaActual.k}"]`);
+  if(el) el.textContent = 'subiendo ' + (S.subidaActual.pct || 0) + '%';
+}
+function refrescarPanelPendientesSiAbierto(xs){
+  if(!panelPendOv) return;
+  if(xs) return renderPanelPendientes(xs);
+  colaTodos().then(todos => { if(panelPendOv) renderPanelPendientes(todos); }).catch(() => {});
+}
+async function abrirPanelPendientes(){
+  if(panelPendOv){ refrescarPanelPendientesSiAbierto(); return; }
+  const xs = await colaTodos().catch(() => []);
+  const ov = document.createElement('div'); ov.className = 'modalov';
+  ov.innerHTML = `<div class="modalcaja" role="dialog" aria-modal="true"><div class="ejt" style="font-weight:700;margin:0 0 10px">Envíos pendientes</div><div id="pendBody"></div><div class="modalbtns" style="margin-top:12px"><button type="button" class="btn sec2" data-pend="cerrar">Cerrar</button></div></div>`;
+  const cerrar = () => { if(panelPendOv === ov){ panelPendOv = null; panelPendItems = []; } ov.remove(); podarCopiasCache(); };
+  ov.onclick = ev => {
+    if(ev.target === ov || ev.target.closest('[data-pend="cerrar"]')){ cerrar(); return; }
+    if(ev.target.closest('[data-pend="reintentar"]')){ S.colaError = ''; procesarCola(true); return; }
+    const bCopia = ev.target.closest('[data-pend-copia]');
+    if(bCopia){
+      const k = Number(bCopia.dataset.pendCopia);
+      const item = panelPendItems.find(x => x.k === k);
+      if(item && item.blobKey){
+        const pl = item.payload || {};
+        const nombre = nombreArchivoCopia(bthDeCaso(item.id), pl.clave, pl.capturado, pl.mime);
+        compartirCopiaSync(item.blobKey, nombre, pl.mime, bCopia);
+      }
+      return;
+    }
+    const bReemp = ev.target.closest('[data-pend-reemplazar]');
+    if(bReemp){
+      const k = Number(bReemp.dataset.pendReemplazar);
+      const item = panelPendItems.find(x => x.k === k);
+      if(item) elegirVideoParaReemplazo(item);
+    }
+  };
+  panelPendOv = ov;
+  document.body.appendChild(ov);
+  renderPanelPendientes(xs);
+}
+async function reemplazarVideoEnCola(item, blob, mime){
+  if(!blob || !blob.size){ await mostrarAviso('El video quedó vacío. Grabalo de nuevo.'); return; }
+  if(blob.size > MAX_VIDEO_BYTES){ await mostrarAviso('El video pesa ' + (blob.size / 1048576).toFixed(0) + ' MB y el máximo es 100 MB. Recortalo o grabá uno más corto (10 a 15 s).'); return; }
+  if(VIDEO_MIMES.indexOf(mime) < 0){ await mostrarAviso('Ese video no se puede subir (formato ' + mime + '). Grabalo con la cámara del celular o en MP4/MOV/WebM.'); return; }
+  const pl = item.payload || {};
+  await conColaPausada(async () => {
+    const newBk = blobKeyDe(item.id, pl.clave || 'video');
+    try{ await blobGuardar(newBk, blob); }
+    catch(e){ avisoGuardarCaptura(e, true); return; }
+    let oldBk = null, actualizado = false;
+    try{
+      await idb('cola', 'readwrite', st => {
+        const g = st.get(item.k);
+        g.onsuccess = () => {
+          const cur = g.result;
+          if(!cur) return;
+          oldBk = cur.blobKey || null;
+          actualizado = true;
+          st.put(Object.assign({}, cur, {
+            blobKey: newBk,
+            bytes: blob.size,
+            kb: Math.max(1, Math.round(blob.size / 1024)),
+            offset: 0,
+            sesionSubida: null,
+            necesitaConsulta: false,
+            chunkBytes: CHUNK_INIT,
+            intentos: 0,
+            proximo: 0,
+            error: '',
+            payload: Object.assign({}, cur.payload, {mime, capturado: ahora()}),
+          }));
+        };
+      });
+    }catch(e){
+      await blobBorrar(newBk).catch(() => {});
+      avisoGuardarCaptura(e, true);
+      return;
+    }
+    if(!actualizado){
+      await blobBorrar(newBk).catch(() => {});
+    } else if(oldBk && oldBk !== newBk){
+      copiasCache.delete(oldBk);
+      await borrarBlobSiLibre(oldBk, item.id);
+    }
+    await contarCola();
+  });
+}
+function elegirVideoParaReemplazo(item){
+  const grabar = puedeGrabarEnApp();
+  const pl = item.payload || {};
+  menuCaptura({
+    capturarHtml: grabar
+      ? '<button class="btn-main" data-op="capturar">Grabar video (liviano)</button>'
+      : '<label class="btn-main" data-op="capturar">Grabar con la cámara del celular<input type="file" class="file-in" accept="video/*" capture="environment"></label>',
+    adjuntarHtml: '<label class="btn-main sec" data-op="adjuntar">Adjuntar un video del celular<input type="file" class="file-in" accept="video/*,video/mp4,video/quicktime"></label>',
+    alGrabar: grabar ? () => grabarVideo(pl.clave || 'video', pl.item || '', (blob, mime) => reemplazarVideoEnCola(item, blob, mime)) : null,
+    alArchivo: file => reemplazarVideoEnCola(item, file, normalizarMimeVideo(file)),
+  });
 }
 const tag = e => `<span class="tag ${{'EN EL CELULAR':'warn','SIN GUARDAR':'warn',INCOMPLETO:'warn',RECIBIDO:'info',COMPLETO:'info',VALIDADO:'ok',OBSERVADO:'bad'}[e] || ''}">${esc(e)}</span>`;
 
@@ -686,7 +1147,7 @@ function listaHTML(){
   h += `<div class="group"><span>Cerrados</span><span>${cerrados.length}</span></div>`;
   if(!cerrados.length) h += '<p class="hint" style="padding:12px 14px">Todavía no cerraste ninguno.</p>';
   cerrados.slice().reverse().forEach(m => {
-    const env = m.claves ? m.claves.filter(k => (m.subidas || []).includes(k)).length : (m.enviados || 0);
+    const env = m.claves ? m.claves.filter(k => (m.subidasHora && m.subidasHora[k]) || (m.subidas && m.subidas.includes(k))).length : (m.enviados || 0);
     const pct = m.esperados ? Math.round(100 * Math.min(env, m.esperados) / m.esperados) : 0;
     h += `<div class="row"><div class="avatar">${esc(m.bth)}</div><div class="txt"><div class="t1">B-T-H-${esc(m.bth)}</div>
       <div class="t2">${m.tipo ? TIPOS[m.tipo] + ' · ' : ''}${fechaCorta(m.inicio)} · ${Math.min(env, m.esperados)} de ${m.esperados} archivos enviados</div><div class="bar"><i style="width:${pct}%"></i></div>
@@ -714,8 +1175,9 @@ async function abrirCaso(id){
   const f = await kvLeer('caso:' + id);
   if(!f){ await mostrarAviso('No se encontró el caso en este celular.'); return; }
   S.form = f; S.form.enviadas = S.form.enviadas || {}; S.err = []; S.pant = 'form';
-  await cargarPreviewsCaso(f);
+  const [xs] = await Promise.all([colaTodos().catch(() => []), cargarPreviewsCaso(f)]);
   if(S.form !== f) return;
+  indexarCola(xs);
   if(!gpsValido(f.gps)) tomarGps();
   // Un caso que quedó sin respuesta del padrón (sin señal o búsqueda cortada) se vuelve a buscar al abrirlo.
   if(f.bthInfo === 'buscando' || f.bthInfo === 'offline' || f.bthInfo === undefined){ f.bthInfo = undefined; programarBusqueda(); }
@@ -745,19 +1207,60 @@ function avisoAlmacenamiento(e){
 }
 function guardarBorrador(){ clearTimeout(borradorT); borradorT = setTimeout(() => { if(S.form){ kvGuardar('caso:' + S.form.id, S.form).then(() => { S.avisoEspacio = false; }, avisoAlmacenamiento); resumenCaso(); } }, 300); }
 
+function estadoCapturaInfo(f, clave, c){
+  if(!f || !c || !f.enviadas || f.enviadas[clave] !== c.hora) return null;
+  const full = f.id + '|' + clave + '|' + (c.hora || '');
+  const enCola = S.colaIdx && S.colaIdx[full];
+  if(enCola){
+    if(enCola.error) return {cls:'warn', txt: enCola.error};
+    const subiendoEste = procesando && S.subidaActual && S.subidaActual.k === enCola.k;
+    const pct = subiendoEste ? (S.subidaActual.pct || 0) : (enCola.offset > 0 && enCola.bytes > 0 ? Math.min(99, Math.round(100 * enCola.offset / enCola.bytes)) : 0);
+    return {cls:'warn', txt: (subiendoEste || pct > 0) ? `En cola · ${pct}%` : 'En cola'};
+  }
+  const m = S.mios.find(x => x.id === f.id);
+  if(m && m.subidasHora && m.subidasHora[clave] === c.hora) return {cls:'ok', txt:'Subido ✓'};
+  if(m && m.subidas && m.subidas.includes(clave) && !(S.colaClaveIdx && S.colaClaveIdx[f.id + '|' + clave])) return {cls:'ok', txt:'Subido ✓'};
+  return {cls:'warn', txt:'En cola'};
+}
+function estadoCapturaHTML(f, clave, c){
+  const info = estadoCapturaInfo(f, clave, c);
+  if(!info) return `<span data-est-clave="${esc(clave)}"></span>`;
+  return `<span class="est ${info.cls}" data-est-clave="${esc(clave)}">${esc(info.txt)}</span>`;
+}
+function pintarEstadosCapturas(){
+  const f = S.form;
+  if(!f || S.pant !== 'form') return;
+  $$('[data-est-clave]').forEach(el => {
+    const clave = el.dataset.estClave;
+    const info = estadoCapturaInfo(f, clave, f.cap && f.cap[clave]);
+    if(!info){ el.className = ''; el.textContent = ''; }
+    else { el.className = 'est ' + info.cls; el.textContent = info.txt; }
+  });
+}
 function capVideoControlHTML(f, it, clave, txt){
   const c = f.cap[clave], proc = S.procClave === clave;
   const directo = esIOS() && !puedeGrabarEnApp();
-  const sub = proc ? 'Procesando video…' : c ? fechaCorta(c.hora) + ' · ' + (c.kb / 1024).toFixed(1) + ' MB · tocar para repetir' : (directo ? 'Grabalo o elegí uno del celular' : 'Grabalo o adjuntá uno del celular');
-  const inner = `<span class="thumb">video</span><span><span>${txt} <span class="req">*</span></span><br><span class="ps">${sub}</span></span>`;
-  if(directo) return `<label class="cap ${c ? 'done' : ''} ${proc ? 'proc' : ''}" data-video="${clave}" data-item="${it.k}">${inner}<input type="file" class="file-in" accept="video/*,video/mp4,video/quicktime" data-direct-video="${clave}" data-item="${it.k}"></label>`;
-  return `<button class="cap ${c ? 'done' : ''} ${proc ? 'proc' : ''}" data-video="${clave}" data-item="${it.k}">${inner}</button>`;
+  const bytes = c ? (Number(c.bytes) || ((c.kb || 0) * 1024)) : 0;
+  const sub = proc ? 'Procesando video…' : c ? fechaCorta(c.hora) + ' · ' + fmtMb(bytes) + ' MB · tocar para repetir' : (directo ? 'Grabalo o elegí uno del celular' : 'Grabalo o adjuntá uno del celular');
+  const est = estadoCapturaHTML(f, clave, c);
+  const inner = `<span class="thumb">video</span><span><span>${txt} <span class="req">*</span></span><br><span class="ps">${sub}</span>${est}</span>`;
+  const hintGrande = c && bytes > 10 * 1024 * 1024
+    ? `<div class="caphint">${fmtMb(bytes)} MB · con poca señal tarda varios minutos · grabar desde la app pesa ~1 MB</div>` : '';
+  if(directo){
+    const lbl = `<label class="cap ${c ? 'done' : ''} ${proc ? 'proc' : ''}" data-video="${clave}" data-item="${it.k}">${inner}<input type="file" class="file-in" accept="video/*,video/mp4,video/quicktime" data-direct-video="${clave}" data-item="${it.k}"></label>`;
+    const ctrl = c && c.blobKey
+      ? `<div class="caprow">${lbl}<button type="button" class="textbtn" data-act="guardar-copia" data-clave="${esc(clave)}">${textoBotonCopia(c.blobKey)}</button></div>`
+      : lbl;
+    return ctrl + hintGrande;
+  }
+  return `<button class="cap ${c ? 'done' : ''} ${proc ? 'proc' : ''}" data-video="${clave}" data-item="${it.k}">${inner}</button>${hintGrande}`;
 }
 function fotoHTML(f, it, [k, lbl, o = {}]){
   const c = f.cap[k], proc = S.procClave === k;
   if(o.video) return `<div class="field">${capVideoControlHTML(f, it, k, lbl)}</div>`;
   const src = fotoSrcDe(c);
-  const inner = `${c && src ? `<img src="${src}" alt="">` : '<span class="thumb">cámara</span>'}<span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${proc ? 'Procesando foto…' : c ? fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir' : esc(o.enc || (esIOS() ? 'Sacala o elegí una del celular' : 'Sacala o adjuntá una del celular'))}</span></span>`;
+  const est = estadoCapturaHTML(f, k, c);
+  const inner = `${c && src ? `<img src="${src}" alt="">` : '<span class="thumb">cámara</span>'}<span><span>${lbl} <span class="req">*</span></span><br><span class="ps">${proc ? 'Procesando foto…' : c ? fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir' : esc(o.enc || (esIOS() ? 'Sacala o elegí una del celular' : 'Sacala o adjuntá una del celular'))}</span>${est}</span>`;
   const cap = esIOS()
     ? `<label class="cap ${c ? 'done' : ''} ${proc ? 'proc' : ''}" data-foto="${k}" data-item="${it.k}">${inner}<input type="file" class="file-in" accept="image/*" data-direct-foto="${k}" data-item="${it.k}"></label>`
     : `<button class="cap ${c ? 'done' : ''} ${proc ? 'proc' : ''}" data-foto="${k}" data-item="${it.k}">${inner}</button>`;
@@ -887,7 +1390,8 @@ function itemHTML(f, it, n){
   h += pregsHTML(f, it, pregsDe(it, f, true));
   extrasDe(it.k).forEach(k => {
     const c = f.cap[k], proc = S.procClave === k, src = fotoSrcDe(c);
-    const inner = `${src ? `<img src="${src}" alt="">` : '<span class="thumb">cámara</span>'}<span><span>Foto adicional</span><br><span class="ps">${proc ? 'Procesando foto…' : fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir'}</span></span>`;
+    const est = estadoCapturaHTML(f, k, c);
+    const inner = `${src ? `<img src="${src}" alt="">` : '<span class="thumb">cámara</span>'}<span><span>Foto adicional</span><br><span class="ps">${proc ? 'Procesando foto…' : fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir'}</span>${est}</span>`;
     const cap = esIOS()
       ? `<label class="cap done ${proc ? 'proc' : ''}" style="flex:1" data-foto="${k}" data-item="${it.k}">${inner}<input type="file" class="file-in" accept="image/*" data-direct-foto="${k}" data-item="${it.k}"></label>`
       : `<button class="cap done ${proc ? 'proc' : ''}" style="flex:1" data-foto="${k}" data-item="${it.k}">${inner}</button>`;
@@ -1087,9 +1591,14 @@ async function guardarCapturaBlob(f, clave, item, tipo, mime, blob){
   }
   const viejoKey = f.cap[clave] && f.cap[clave].blobKey;
   if(tipo === 'foto') setPreviewUrl(bk, blob);
-  f.cap[clave] = {tipo, mime, blobKey:bk, bytes:blob.size, kb:Math.max(1, Math.round(blob.size / 1024)), hora:ahora(), item};
+  const hora = ahora();
+  f.cap[clave] = {tipo, mime, blobKey:bk, bytes:blob.size, kb:Math.max(1, Math.round(blob.size / 1024)), hora, item};
+  if(tipo === 'video' && esIOS() && !puedeGrabarEnApp()){
+    precargarCopia(bk, nombreArchivoCopia(f.bth, clave, hora, mime), mime);
+  }
   if(viejoKey && viejoKey !== bk){
     liberarPreviewKey(viejoKey);
+    copiasCache.delete(viejoKey);
     clearTimeout(borradorT);
     kvGuardar('caso:' + f.id, f).then(() => { S.avisoEspacio = false; borrarBlobSiLibre(viejoKey, f.id); }, () => {});
   }
@@ -1161,10 +1670,11 @@ const mimeGrabacion = () => {
 };
 const puedeGrabarEnApp = () => !S.sinCamara && !!mimeGrabacion() && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 // Menú en Android/Desktop: cada opción de archivo es un <label> real con <input type="file" class="file-in"> adentro (sin .click() por JS).
-function menuCaptura({capturarHtml, adjuntarHtml, alGrabar, alArchivo}){
+function menuCaptura({capturarHtml, adjuntarHtml, extraHtml = '', alGrabar, alArchivo, onMount}){
   const ov = document.createElement('div'); ov.className = 'menucap';
-  ov.innerHTML = `<div class="caja">${capturarHtml}${adjuntarHtml}<button class="textbtn" data-op="cancelar">Cancelar</button></div>`;
+  ov.innerHTML = `<div class="caja">${capturarHtml}${adjuntarHtml}${extraHtml}<button class="textbtn" data-op="cancelar">Cancelar</button></div>`;
   document.body.appendChild(ov);
+  if(onMount) onMount(ov);
   ov.querySelectorAll('input[type="file"]').forEach(inp => {
     const desdeCamara = inp.hasAttribute('capture');
     inp.onchange = () => {
@@ -1189,13 +1699,25 @@ function elegirFoto(clave, item){
 }
 function elegirVideo(clave, item){
   const grabar = puedeGrabarEnApp();
+  const f = S.form, c = f && f.cap && f.cap[clave];
+  const tieneCopia = !!(c && c.blobKey);
+  const nombreCopia = tieneCopia ? nombreArchivoCopia(f.bth, clave, c.hora, c.mime) : '';
+  if(tieneCopia) precargarCopia(c.blobKey, nombreCopia, c.mime);
   menuCaptura({
     capturarHtml: grabar
-      ? '<button class="btn-main" data-op="capturar">Grabar video</button>'
+      ? '<button class="btn-main" data-op="capturar">Grabar video (liviano)</button>'
       : '<label class="btn-main" data-op="capturar">Grabar con la cámara del celular<input type="file" class="file-in" accept="video/*" capture="environment"></label>',
     adjuntarHtml: '<label class="btn-main sec" data-op="adjuntar">Adjuntar un video del celular<input type="file" class="file-in" accept="video/*,video/mp4,video/quicktime"></label>',
+    extraHtml: tieneCopia ? '<button type="button" class="btn-main sec" data-op="copia">Guardar copia en el celular</button>' : '',
     alGrabar: grabar ? () => grabarVideo(clave, item) : null,
     alArchivo: file => procesarVideoArchivo(clave, item, file),
+    onMount: tieneCopia ? ov => {
+      const btn = ov.querySelector('[data-op="copia"]');
+      if(btn) btn.onclick = ev => {
+        ev.stopPropagation();
+        compartirCopiaSync(c.blobKey, nombreCopia, c.mime, btn);
+      };
+    } : null,
   });
 }
 function sinCamaraApp(){
@@ -1203,7 +1725,7 @@ function sinCamaraApp(){
   if(S.pant === 'form') render();
   return mostrarAviso('No se pudo usar la cámara dentro de la app. Tocá de nuevo el botón del video para grabar con la cámara del celular (10 a 15 s).');
 }
-async function grabarVideo(clave, item){
+async function grabarVideo(clave, item, onListo){
   const mime = mimeGrabacion();
   if(S.sinCamara || !mime || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
   let stream = null;
@@ -1249,6 +1771,7 @@ async function grabarVideo(clave, item){
       cerrar();
       if(!blob.size){ await mostrarAviso('El video quedó vacío. Grabalo de nuevo.'); return; }
       if(blob.size > MAX_VIDEO_BYTES){ await mostrarAviso('El video pesa ' + (blob.size / 1048576).toFixed(0) + ' MB y el máximo es 100 MB. Grabá uno más corto.'); return; }
+      if(onListo){ await onListo(blob, finalMime); return; }
       if(S.form !== f) return;
       let ok = false;
       try{ ok = await guardarCapturaBlob(f, clave, item, 'video', finalMime, blob); }
@@ -1338,13 +1861,17 @@ async function guardar(){
   if(guardando || !S.form) return;
   guardando = true;
   clearTimeout(borradorT);
-  try{ await guardarCaso(); }
+  try{
+    await conColaPausada(async () => {
+      await guardarCaso();
+    });
+  }
   catch(e){
     if(e && e.faltaBlob) await mostrarAviso(e.message);
     else avisoAlmacenamiento(e);
   }
   finally { guardando = false; }
-  if(!S.form){ await contarCola(); procesarCola(); }
+  await contarCola();
 }
 async function guardarCaso(){
   const f = S.form, falta = faltantes(), parcial = falta.length > 0;
@@ -1353,15 +1880,22 @@ async function guardarCaso(){
   const archivos = Object.entries(f.cap).map(([clave, c]) => ({clave, c}));
   if(f.firma) archivos.push({clave:'firma', c:{tipo:'firma', mime:'image/png', b64:f.firma, kb:kbDe(f.firma), hora:f.firmaHora || f.inicio, item:'conformidad'}});
   const claves = clavesEsperadas();
+  const clavesSet = new Set(claves);
+  const vigenteHora = {};
+  claves.forEach(cl => {
+    if(cl === 'firma'){ if(f.firma) vigenteHora.firma = f.firmaHora || f.inicio; }
+    else if(f.cap[cl]) vigenteHora[cl] = f.cap[cl].hora;
+  });
   // Solo sube lo esperado (un ítem pasado a No aplica no manda sus fotos) y lo nuevo o vuelto a capturar.
-  const nuevos = archivos.filter(a => claves.includes(a.clave) && f.enviadas[a.clave] !== a.c.hora);
+  const nuevos = archivos.filter(a => clavesSet.has(a.clave) && f.enviadas[a.clave] !== a.c.hora);
   // Verificar Blobs en store `blobs` y guardar los que solo tengan b64 (firma/legacy) ANTES de abrir la transacción de `cola`.
   // El ítem de `cola` guarda solo `blobKey` (liviano, ~500 bytes) y nunca duplica el Blob entero.
-  const arItems = [], blobsCreados = [];
+  const arItems = [], blobsCreados = [], borrados = [];
   const checklist = {id:f.id, tipo:f.tipo, bth:f.bth, inicio:f.inicio, gps:f.gps, r:Object.fromEntries(itemsDe(f.tipo).map(it => [it.k, f.r[it.k] || ''])),
     sellado:f.sellado || '', conecMovia:f.conecMovia || '', adulterado:f.adulterado || '', adultDesc:f.adulterado === 'SI' ? (f.adultDesc || '') : '', polaridad:f.polaridad || '', pines:f.pines || '', pulsador:f.pulsador || '', noVerif:itemsDe(f.tipo).filter(it => !it.na && f.r[it.k] === 'NA').map(it => it.t + ': ' + (f['nv_' + it.k] || '').trim()).join('\n'), limpia:f.limpia || '', cjsell:f.cjsell || '', tension:medidaNum(f.tension) ?? '', sensAuto:f.sensAuto || '', sensFirme:f.sensFirme || '', sensLuz:f.sensLuz || '', sensDist:medidaNum(f.sensDist) ?? '', kgFantasma:f.kgFantasma ?? '',
     tensionFin:f.r.alim === 'FALLA' ? medidaNum(f.tensionFin) ?? '' : '', sensDistFin:f.r.sens === 'FALLA' ? medidaNum(f.sensDistFin) ?? '' : '', kgFantasmaFin:f.r.fant === 'FALLA' ? f.kgFantasmaFin ?? '' : '', hora:horaPrueba(f), repuestos:f.repuestos, obs:obsEnvio(f), recibe:f.recibe || '',
     claves, parcial, faltantes: falta};
+  const yaConocido = Object.keys(f.enviadas).length > 0 || S.mios.some(x => x.id === f.id);
   try{
     for(const a of nuevos){
       let blob = null, bk = a.c.blobKey || '';
@@ -1379,27 +1913,76 @@ async function guardarCaso(){
         payload:{id:f.id, clave:a.clave, item:a.c.item, tipo:a.c.tipo, mime:a.c.mime, capturado:a.c.hora}
       });
     }
-    // Todo el envío entra en una sola transacción: si falta espacio, no queda un caso a medias en la cola.
-    // Si el caso ya se había guardado incompleto, los archivos nuevos o re-capturados (ej. firma nueva) van antes del cierre:
-    // así el servidor los acepta mientras el caso sigue INCOMPLETO y recién después lo pasa a COMPLETO.
-    const chItem = {tipo:'checklist', id:f.id, payload:checklist, kb:2};
-    const items = !parcial && Object.keys(f.enviadas).length ? arItems.concat([chItem]) : [chItem].concat(arItems);
-    await idb('cola', 'readwrite', st => { items.forEach(x => st.add(x)); });
+    // Fix #1: limpiar archivos obsoletos, conservar checklist parcial antes de archivos y ubicar cierre definitivo después de los archivos.
+    await idb('cola', 'readwrite', st => {
+      const g = st.getAll();
+      g.onsuccess = () => {
+        const todos = g.result || [];
+        let chExistente = null;
+        let quedanArchivos = arItems.length > 0;
+        todos.forEach(x => {
+          if(!x || x.id !== f.id) return;
+          if(x.tipo === 'archivo'){
+            const cl = x.payload && x.payload.clave;
+            const cap = x.payload && x.payload.capturado;
+            if(!clavesSet.has(cl) || cap !== vigenteHora[cl]){
+              st.delete(x.k);
+              borrados.push(x);
+            } else {
+              quedanArchivos = true;
+            }
+          } else if(x.tipo === 'checklist'){
+            if(!chExistente) chExistente = x;
+            else st.delete(x.k);
+          }
+        });
+        const chItem = {tipo:'checklist', id:f.id, payload:checklist, kb:2};
+        if(chExistente){
+          if(!parcial && quedanArchivos){
+            // Mantener el checklist previo como parcial delante de los archivos (asegura creación/actualización en servidor
+            // sin cerrar prematuramente a COMPLETO antes de subir recapturas) y agregar el cierre definitivo al final.
+            const chParcial = Object.assign({}, checklist, {parcial: true});
+            st.put(Object.assign({}, chExistente, {payload: chParcial, kb: 2, intentos: 0, proximo: 0, error: ''}));
+            arItems.forEach(x => st.add(x));
+            st.add(chItem);
+          } else {
+            // Reescribir in-place sobre la misma k para conservar su lugar adelante de los archivos.
+            st.put(Object.assign({}, chExistente, {payload: checklist, kb: 2, intentos: 0, proximo: 0, error: ''}));
+            arItems.forEach(x => st.add(x));
+          }
+        } else {
+          const items = !parcial && yaConocido ? arItems.concat([chItem]) : [chItem].concat(arItems);
+          items.forEach(x => st.add(x));
+        }
+      };
+    });
   }catch(e){
     if(blobsCreados.length) await idb('blobs', 'readwrite', st => { blobsCreados.forEach(k => st.delete(k)); }).catch(() => {});
     throw e;
   }
+  const deletedBlobKeys = borrados.map(x => x.blobKey).filter(Boolean);
+  deletedBlobKeys.forEach(bk => copiasCache.delete(bk));
   let m = S.mios.find(x => x.id === f.id);
-  if(!m){ m = {id:f.id, bth:f.bth, inicio:f.inicio, subidas:[]}; S.mios.push(m); }
+  if(!m){ m = {id:f.id, bth:f.bth, inicio:f.inicio, subidas:[], subidasHora:{}}; S.mios.push(m); }
+  // Limpiar f.enviadas para claves cuyos ítems obsoletos se borraron sin haber subido (ej. toggle NA -> OK).
+  borrados.forEach(x => {
+    const cl = x.payload && x.payload.clave, cap = x.payload && x.payload.capturado;
+    if(cl && cap && f.enviadas[cl] === cap && !(m.subidasHora && m.subidasHora[cl] === cap)){
+      delete f.enviadas[cl];
+    }
+  });
   m.bth = f.bth; m.tipo = f.tipo; m.esperados = claves.length; m.claves = claves; m.estado = parcial ? 'INCOMPLETO' : 'EN EL CELULAR';
   if(!parcial) m.tieneInforme = true;
   guardarJSON('mios', S.mios);
   nuevos.forEach(a => { f.enviadas[a.clave] = a.c.hora; });
-  if(parcial){ await kvGuardar('caso:' + f.id, f); resumenCaso('INCOMPLETO'); }
-  else {
+  if(parcial){
+    await kvGuardar('caso:' + f.id, f);
+    if(deletedBlobKeys.length) await borrarBlobsSiLibres(deletedBlobKeys, f.id, false);
+    resumenCaso('INCOMPLETO');
+  } else {
     await kvGuardar('informe:' + f.id, formAInforme(f)).catch(() => {});
     await kvBorrar('caso:' + f.id);
-    await borrarBlobsSiLibres(Object.values(f.cap).map(c => c && c.blobKey), f.id, true);
+    await borrarBlobsSiLibres(Object.values(f.cap).map(c => c && c.blobKey).concat(deletedBlobKeys), f.id, true);
     S.casos = S.casos.filter(c => c.id !== f.id); guardarJSON('casos', S.casos);
   }
   liberarPreviews();
@@ -1816,17 +2399,8 @@ function mostrarModalPdf(pdfBlob, pdfFile, nombre){
     const ov = document.createElement('div'); ov.className = 'modalov';
     const puedeShare = !!(navigator.canShare && navigator.canShare({files:[pdfFile]}));
     ov.innerHTML = `<div class="modalcaja" role="dialog" aria-modal="true"><div class="modaltxt">El informe PDF está listo (${esc(nombre)}.pdf). Elegí cómo guardarlo o compartirlo.</div><div class="modalbtns">${puedeShare ? '<button class="btn ok" data-pdfop="share">Compartir / Guardar PDF</button>' : ''}<button class="btn sec2" data-pdfop="abrir">Abrir PDF</button><button class="textbtn" data-pdfop="cerrar">Cerrar</button></div></div>`;
-    let url = null;
-    const abrirBlob = () => {
-      if(!url) url = URL.createObjectURL(pdfBlob);
-      const a = document.createElement('a');
-      a.href = url; a.download = nombre + '.pdf'; a.target = '_blank';
-      document.body.appendChild(a); a.click(); a.remove();
-      const u = url; url = null;
-      setTimeout(() => URL.revokeObjectURL(u), 60000);
-    };
+    const abrirBlob = () => { descargarBlob(pdfBlob, nombre + '.pdf'); };
     const cerrar = () => {
-      if(url){ URL.revokeObjectURL(url); url = null; }
       ov.remove();
       res();
     };
@@ -1862,10 +2436,7 @@ async function imprimirHtml(html, bth, inicio, sel, firmaLocal){
           return;
         }
       }
-      const url = URL.createObjectURL(pdfBlob);
-      const a = document.createElement('a'); a.href = url; a.download = nombre + '.pdf'; a.target = '_blank';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      descargarBlob(pdfBlob, nombre + '.pdf');
       return;
     }catch(e){
       await mostrarAviso('No se pudo generar el PDF (' + (e && e.message || 'error') + ').');
@@ -2047,7 +2618,7 @@ async function resolver(resultado){
 
 /* ---------- Eventos ---------- */
 function bind(){
-  $$('[data-act]').forEach(b => b.onclick = ev => { ev.preventDefault(); accion(b.dataset.act); });
+  $$('[data-act]').forEach(b => b.onclick = ev => { ev.preventDefault(); accion(b.dataset.act, b); });
   const pin = $('#lgPin'); if(pin) pin.onkeydown = e => { if(e.key === 'Enter') ingresar(); };
   $$('[data-sel]').forEach(b => b.onclick = () => {
     S.sop.sel = b.dataset.sel; S.sop.error = ''; render();
@@ -2114,7 +2685,14 @@ function bind(){
     if(i.tagName === 'SELECT') i.onchange = () => { S.form[k] = i.value; render(); guardarBorrador(); };
   });
 }
-async function accion(a){
+async function accion(a, el){
+  if(a === 'guardar-copia'){
+    const f = S.form, clave = el && el.dataset && el.dataset.clave;
+    const c = f && clave && f.cap && f.cap[clave];
+    if(c && c.blobKey) compartirCopiaSync(c.blobKey, nombreArchivoCopia(f.bth, clave, c.hora, c.mime), c.mime, el);
+    return;
+  }
+  if(a === 'pendientes') return abrirPanelPendientes();
   if(a === 'login') return ingresar();
   if(a === 'salir'){ if(S.pendientes && !(await pedirConfirm('Hay envíos pendientes. Se envían cuando vuelvas a ingresar. ¿Cerrar sesión?', 'Cerrar sesión', 'Cancelar'))) return; return cerrarSesion(); }
   if(a === 'nuevoPrev' || a === 'nuevoInst'){ nuevoForm(a === 'nuevoPrev' ? 'PREVENTIVO' : 'INSTALACION'); render(); window.scrollTo(0, 0); return; }
@@ -2143,7 +2721,11 @@ function pintarRed(){
 window.addEventListener('online', () => { S.red = true; procesarCola(true); refrescarMios(); pintarRed(); });
 window.addEventListener('offline', () => { S.red = false; pintarRed(); });
 document.addEventListener('visibilitychange', () => {
-  if(document.visibilityState === 'visible'){ S.red = navigator.onLine; procesarCola(); refrescarMios(); pintarRed(); }
+  if(document.visibilityState === 'visible'){
+    S.red = navigator.onLine;
+    if(procesando && subiendoChunked) pedirWakeLock();
+    procesarCola(); refrescarMios(); pintarRed();
+  }
 });
 window.addEventListener('pageshow', () => { S.red = navigator.onLine; procesarCola(); refrescarMios(); pintarRed(); });
 window.addEventListener('resize', () => { clearTimeout(sigResizeT); sigResizeT = setTimeout(reajustarFirma, 150); });

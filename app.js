@@ -255,6 +255,25 @@ function pedirConfirm(msg, txtOk = 'Confirmar', txtCancel = 'Cancelar'){
     const b = ov.querySelector('[data-modal="ok"]'); if(b) b.focus();
   });
 }
+let toastTimer = null;
+function mostrarToast(msg, tipo = '', ms = 3000){
+  let el = $('#toast');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'toast';
+    el.className = 'toast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+  clearTimeout(toastTimer);
+  el.textContent = msg;
+  el.className = 'toast' + (tipo ? ' ' + tipo : '') + ' show';
+  toastTimer = setTimeout(() => {
+    el.classList.remove('show');
+    toastTimer = null;
+  }, ms);
+}
 
 /* ---------- IndexedDB: cola de envíos, borrador y blobs ---------- */
 let dbInst = null, dbAbriendo = null;
@@ -801,6 +820,7 @@ function procesarCola(forzar){
             }
           });
           S.red = true; S.colaError = ''; S.subidaProg = null; S.subidaActual = null;
+          if(esVideoItem(item)) mostrarToast('Video subido ✓', 'ok');
         }catch(e){
           S.subidaProg = null; S.subidaActual = null;
           if(pausaPedida){
@@ -1541,7 +1561,10 @@ async function abrirPanelPendientes(){
   const cerrar = () => { if(panelPendOv === ov){ panelPendOv = null; panelPendItems = []; } ov.remove(); podarCopiasCache(); };
   ov.onclick = ev => {
     if(ev.target === ov || ev.target.closest('[data-pend="cerrar"]')){ cerrar(); return; }
-    if(ev.target.closest('[data-pend="reintentar"]')){ S.colaError = ''; procesarCola(true); return; }
+    if(ev.target.closest('[data-pend="reintentar"]')){
+      if(!navigator.onLine){ mostrarToast('Sin señal ahora: se reintenta solo al volver', 'warn'); return; }
+      S.colaError = ''; procesarCola(true); return;
+    }
     const bCopia = ev.target.closest('[data-pend-copia]');
     if(bCopia){
       const k = Number(bCopia.dataset.pendCopia);
@@ -1786,13 +1809,14 @@ function tomarGps(){
     },
     {enableHighAccuracy:true, timeout:30000, maximumAge:120000});
 }
-let borradorT = null;
+let borradorT = null, borradorGen = 0, bthEncolarTimer = null;
 function avisoAlmacenamiento(e){
   if(S.avisoEspacio) return; S.avisoEspacio = true;
   mostrarAviso('El celular no pudo guardar el trabajo (' + (e && e.name || 'error') + '). Liberá espacio y no cierres la app hasta enviarlo.');
 }
 function guardarBorrador(){
   clearTimeout(borradorT);
+  borradorGen++;
   const f = S.form;
   if(!f || f.cerrando) return;
   borradorT = setTimeout(() => {
@@ -2204,6 +2228,14 @@ async function guardarCapturaBlob(f, clave, item, tipo, mime, blob){
       kvGuardar('caso:' + f.id, f).then(() => { S.avisoEspacio = false; borrarBlobSiLibre(viejoKey, f.id); }, () => {});
     }
   }
+  const esVideo = tipo === 'video';
+  if(!bthListo(f)){
+    mostrarToast((esVideo ? 'Video' : 'Foto') + ' guardado — completá el BTH para subirlo');
+  } else {
+    if(!navigator.onLine) mostrarToast('Sin señal: guardado, se sube al volver', 'warn');
+    else mostrarToast(esVideo ? 'Subiendo video (' + fmtMb(blob.size) + ' MB)…' : 'Subiendo foto…');
+    encolarCapturaInmediata(f, clave).catch(() => {});
+  }
   return true;
 }
 async function procesarFotoArchivo(clave, item, file, desdeCamara){
@@ -2436,11 +2468,43 @@ function quitarExtra(k){
   f.cap = cap;
   if(c && c.blobKey){
     liberarPreviewKey(c.blobKey);
-    clearTimeout(borradorT);
-    f.resumen = calcularResumen(f);
-    kvGuardar('caso:' + f.id, f).then(() => { S.avisoEspacio = false; borrarBlobSiLibre(c.blobKey, f.id); }, () => {});
+    copiasCache.delete(c.blobKey);
   }
-  render(); guardarBorrador();
+  render();
+  conColaPausada(async () => {
+    if(!f || f.cerrando) return;
+    const deletedBlobKeys = [];
+    if(c && c.blobKey) deletedBlobKeys.push(c.blobKey);
+    const genAntes = borradorGen;
+    let fParaKv = null;
+    await idb(['cola', 'kv'], 'readwrite', tx => {
+      const stCola = tx.objectStore('cola');
+      const stKv = tx.objectStore('kv');
+      const g = stCola.getAll();
+      g.onsuccess = () => {
+        const todos = g.result || [];
+        todos.forEach(x => {
+          if(!x || x.id !== f.id || x.tipo !== 'archivo' || !x.payload || x.payload.clave !== k) return;
+          stCola.delete(x.k);
+          if(x.blobKey) deletedBlobKeys.push(x.blobKey);
+        });
+        const enviadas = Object.assign({}, f.enviadas || {});
+        if(c && enviadas[k] === c.hora) delete enviadas[k];
+        fParaKv = Object.assign({}, f, {enviadas});
+        fParaKv.resumen = calcularResumen(fParaKv);
+        stKv.put(fParaKv, 'caso:' + f.id);
+      };
+    }).catch(() => {});
+    if(fParaKv){
+      if(borradorGen === genAntes) clearTimeout(borradorT);
+      f.enviadas = fParaKv.enviadas;
+      f.resumen = fParaKv.resumen;
+      S.avisoEspacio = false;
+      upsertCasoMemoria(casoATarjeta(f));
+    }
+    if(deletedBlobKeys.length) await borrarBlobsSiLibres(deletedBlobKeys, f.id, false).catch(() => {});
+    await contarCola();
+  });
 }
 
 /* ---------- Guardar ---------- */
@@ -2460,6 +2524,143 @@ function clavesEsperadas(f = S.form){
   });
   ks.push('firma');
   return ks;
+}
+function armarPayloadChecklist(f, parcial, claves, falta){
+  const faltantesArr = Array.isArray(falta) ? falta : (falta ? String(falta).split('\n').filter(Boolean) : []);
+  return {
+    id:f.id, tipo:f.tipo, bth:f.bth, inicio:f.inicio, gps:f.gps, r:Object.fromEntries(itemsDe(f.tipo).map(it => [it.k, f.r[it.k] || ''])),
+    sellado:f.sellado || '', conecMovia:f.conecMovia || '', adulterado:f.adulterado || '', adultDesc:f.adulterado === 'SI' ? (f.adultDesc || '') : '', polaridad:f.polaridad || '', pines:f.pines || '', pulsador:f.pulsador || '', noVerif:itemsDe(f.tipo).filter(it => !it.na && f.r[it.k] === 'NA').map(it => it.t + ': ' + (f['nv_' + it.k] || '').trim()).join('\n'), limpia:f.limpia || '', cjsell:f.cjsell || '', tension:medidaNum(f.tension) ?? '', sensAuto:f.sensAuto || '', sensFirme:f.sensFirme || '', sensLuz:f.sensLuz || '', sensDist:medidaNum(f.sensDist) ?? '', kgFantasma:f.kgFantasma ?? '',
+    tensionFin:f.r.alim === 'FALLA' ? medidaNum(f.tensionFin) ?? '' : '', sensDistFin:f.r.sens === 'FALLA' ? medidaNum(f.sensDistFin) ?? '' : '', kgFantasmaFin:f.r.fant === 'FALLA' ? f.kgFantasmaFin ?? '' : '', hora:horaPrueba(f), repuestos:f.repuestos, obs:obsEnvio(f), recibe:f.recibe || '',
+    claves, parcial, faltantes: faltantesArr,
+  };
+}
+async function actualizarBthEnCola(f){
+  if(!f || S.form !== f || f.cerrando || !bthListo(f)) return;
+  await conColaPausada(async () => {
+    if(!f || S.form !== f || f.cerrando || !bthListo(f)) return;
+    await idb('cola', 'readwrite', st => {
+      const g = st.getAll();
+      g.onsuccess = () => {
+        (g.result || []).forEach(x => {
+          if(x && x.id === f.id && x.tipo === 'checklist' && x.payload && x.payload.bth !== f.bth){
+            st.put(Object.assign({}, x, {payload: Object.assign({}, x.payload, {bth: f.bth})}));
+          }
+        });
+      };
+    }).catch(() => {});
+  });
+}
+function programarEncoladoBth(f, inmediato = false){
+  clearTimeout(bthEncolarTimer);
+  bthEncolarTimer = null;
+  if(!f || S.form !== f || f.cerrando || !bthListo(f)) return;
+  const correr = () => {
+    bthEncolarTimer = null;
+    if(!f || S.form !== f || f.cerrando || !bthListo(f)) return;
+    actualizarBthEnCola(f);
+    encolarCapturasPendientes(f);
+  };
+  if(inmediato) correr();
+  else bthEncolarTimer = setTimeout(correr, 800);
+}
+async function encolarCapturaInmediata(f, clave){
+  return await conColaPausada(async () => {
+    if(!f || S.form !== f || f.cerrando || !bthListo(f) || !f.tipo) return false;
+    const c = f.cap && f.cap[clave];
+    if(!c || !c.blobKey || (f.enviadas && f.enviadas[clave] === c.hora)) return false;
+    const blob = await blobLeer(c.blobKey).catch(() => null);
+    if(!blob) return false;
+    if(S.form !== f || f.cerrando || !bthListo(f) || !f.tipo || !f.cap || f.cap[clave] !== c) return false;
+    const claves = clavesEsperadas(f);
+    const yaConocido = Object.keys(f.enviadas || {}).length > 0 || S.mios.some(x => x.id === f.id);
+    const deletedBlobKeys = [];
+    let fParaKv = null;
+    let genAntes = borradorGen;
+    await idb(['cola', 'kv'], 'readwrite', tx => {
+      const stCola = tx.objectStore('cola');
+      const stKv = tx.objectStore('kv');
+      const g = stCola.getAll();
+      g.onsuccess = () => {
+        if(S.form !== f || f.cerrando || !bthListo(f) || !f.tipo || !f.cap || f.cap[clave] !== c) return;
+        const todos = g.result || [];
+        let chExistente = false;
+        let yaEnCola = false;
+        todos.forEach(x => {
+          if(!x || x.id !== f.id) return;
+          if(x.tipo === 'archivo' && x.payload && x.payload.clave === clave){
+            if(x.payload.capturado !== c.hora){
+              stCola.delete(x.k);
+              if(x.blobKey) deletedBlobKeys.push(x.blobKey);
+            } else {
+              yaEnCola = true;
+            }
+          } else if(x.tipo === 'checklist'){
+            chExistente = true;
+            if(x.payload && x.payload.bth !== f.bth){
+              stCola.put(Object.assign({}, x, {payload: Object.assign({}, x.payload, {bth: f.bth})}));
+            }
+          }
+        });
+        if(!yaConocido && !chExistente){
+          stCola.add({
+            tipo: 'checklist',
+            id: f.id,
+            payload: armarPayloadChecklist(f, true, claves, faltantes(f)),
+            kb: 2,
+          });
+        }
+        if(!yaEnCola){
+          stCola.add({
+            tipo: 'archivo',
+            id: f.id,
+            kb: Math.max(1, Math.round(blob.size / 1024)),
+            bytes: blob.size,
+            blobKey: c.blobKey,
+            offset: 0,
+            sesionSubida: null,
+            chunkBytes: CHUNK_INIT,
+            payload: {id: f.id, clave, item: c.item, tipo: c.tipo, mime: c.mime, capturado: c.hora},
+          });
+        }
+        genAntes = borradorGen;
+        const enviadas = Object.assign({}, f.enviadas || {}, {[clave]: c.hora});
+        fParaKv = Object.assign({}, f, {enviadas});
+        fParaKv.resumen = calcularResumen(fParaKv, 'INCOMPLETO');
+        stKv.put(fParaKv, 'caso:' + f.id);
+      };
+    });
+    if(!fParaKv) return false;
+    if(borradorGen === genAntes) clearTimeout(borradorT);
+    f.enviadas = fParaKv.enviadas;
+    f.resumen = fParaKv.resumen;
+    mutarMios(mios => {
+      let m = mios.find(x => x.id === f.id);
+      if(!m){
+        m = {id: f.id, bth: f.bth, tipo: f.tipo, inicio: f.inicio, estado: 'INCOMPLETO', subidas: [], subidasHora: {}};
+        mios.push(m);
+      }
+      m.bth = f.bth; m.tipo = f.tipo; m.esperados = claves.length; m.claves = claves;
+      if(!m.estado) m.estado = 'INCOMPLETO';
+    });
+    upsertCasoMemoria(casoATarjeta(f));
+    if(deletedBlobKeys.length){
+      deletedBlobKeys.forEach(bk => copiasCache.delete(bk));
+      await borrarBlobsSiLibres(deletedBlobKeys, f.id, false).catch(() => {});
+    }
+    await contarCola();
+    const btnQuitar = document.querySelector(`[data-quitar="${clave}"]`);
+    if(btnQuitar) btnQuitar.remove();
+    return true;
+  });
+}
+function encolarCapturasPendientes(f){
+  if(!f || S.form !== f || f.cerrando || !bthListo(f) || !f.tipo) return;
+  Object.keys(f.cap || {}).forEach(clave => {
+    const c = f.cap[clave];
+    if(c && c.blobKey && (!f.enviadas || f.enviadas[clave] !== c.hora)){
+      encolarCapturaInmediata(f, clave).catch(() => {});
+    }
+  });
 }
 let guardando = false;
 async function guardar(){
@@ -2502,10 +2703,7 @@ async function guardarCaso(){
   // Verificar Blobs en store `blobs` y guardar los que solo tengan b64 (firma/legacy) ANTES de abrir la transacción `['cola', 'kv']`.
   // El ítem de `cola` guarda solo `blobKey` (liviano, ~500 bytes) y nunca duplica el Blob entero.
   const arItems = [], blobsCreados = [], borrados = [];
-  const checklist = {id:f.id, tipo:f.tipo, bth:f.bth, inicio:f.inicio, gps:f.gps, r:Object.fromEntries(itemsDe(f.tipo).map(it => [it.k, f.r[it.k] || ''])),
-    sellado:f.sellado || '', conecMovia:f.conecMovia || '', adulterado:f.adulterado || '', adultDesc:f.adulterado === 'SI' ? (f.adultDesc || '') : '', polaridad:f.polaridad || '', pines:f.pines || '', pulsador:f.pulsador || '', noVerif:itemsDe(f.tipo).filter(it => !it.na && f.r[it.k] === 'NA').map(it => it.t + ': ' + (f['nv_' + it.k] || '').trim()).join('\n'), limpia:f.limpia || '', cjsell:f.cjsell || '', tension:medidaNum(f.tension) ?? '', sensAuto:f.sensAuto || '', sensFirme:f.sensFirme || '', sensLuz:f.sensLuz || '', sensDist:medidaNum(f.sensDist) ?? '', kgFantasma:f.kgFantasma ?? '',
-    tensionFin:f.r.alim === 'FALLA' ? medidaNum(f.tensionFin) ?? '' : '', sensDistFin:f.r.sens === 'FALLA' ? medidaNum(f.sensDistFin) ?? '' : '', kgFantasmaFin:f.r.fant === 'FALLA' ? f.kgFantasmaFin ?? '' : '', hora:horaPrueba(f), repuestos:f.repuestos, obs:obsEnvio(f), recibe:f.recibe || '',
-    claves, parcial, faltantes: falta};
+  const checklist = armarPayloadChecklist(f, parcial, claves, falta);
   const mPrev = S.mios.find(x => x.id === f.id);
   const yaConocido = Object.keys(f.enviadas).length > 0 || !!mPrev;
   const informe = parcial ? null : formAInforme(f);
@@ -2616,6 +2814,8 @@ async function guardarCaso(){
   liberarPreviews();
   marcarCasoAbierto(null);
   S.form = null; S.err = []; S.pant = 'lista'; render(); window.scrollTo(0, 0);
+  if(parcial) mostrarToast('Guardado como inconcluso', 'ok');
+  else mostrarToast(navigator.onLine ? 'Trabajo cerrado — enviando…' : 'Trabajo cerrado — se envía al volver la señal', 'ok');
 }
 
 /* ---------- Soporte ---------- */
@@ -3310,8 +3510,12 @@ function bind(){
       const antes = bthListo(S.form), v = i.value.replace(/\D/g, '');
       if(v === S.form.bth){ i.value = v; return; }
       S.form.bth = v; i.value = v; S.form.bthInfo = undefined; programarBusqueda();
-      if(antes !== bthListo(S.form)){ render(); const n = $('#bth'); if(n){ n.focus(); n.setSelectionRange(v.length, v.length); } }
+      clearTimeout(bthEncolarTimer); bthEncolarTimer = null;
+      if(antes !== bthListo(S.form)){
+        render(); const n = $('#bth'); if(n){ n.focus(); n.setSelectionRange(v.length, v.length); }
+      }
       else { pintarBthEstado(); refrescarProgreso(); }
+      if(bthListo(S.form)) programarEncoladoBth(S.form, false);
     };
     if(i.tagName === 'SELECT') i.onchange = () => { S.form[k] = i.value; render(); guardarBorrador(); };
   });
@@ -3328,7 +3532,7 @@ async function accion(a, el){
   if(a === 'salir'){ if(S.pendientes && !(await pedirConfirm('Hay envíos pendientes. Se envían cuando vuelvas a ingresar. ¿Cerrar sesión?', 'Cerrar sesión', 'Cancelar'))) return; return cerrarSesion(); }
   if(a === 'nuevoPrev' || a === 'nuevoInst'){ nuevoForm(a === 'nuevoPrev' ? 'PREVENTIVO' : 'INSTALACION'); render(); window.scrollTo(0, 0); return; }
   if(a === 'volver'){
-    clearTimeout(borradorT); clearTimeout(bthTimer); bthSeq++;
+    clearTimeout(borradorT); clearTimeout(bthTimer); clearTimeout(bthEncolarTimer); bthSeq++;
     const f = S.form;
     if(f && !f.cerrando){
       f.resumen = calcularResumen(f);

@@ -137,6 +137,12 @@ textarea{min-height:70px;resize:vertical}
 .modalbtns .btn,.modalbtns .btn-main,.modalbtns .textbtn{min-height:44px;margin:0}
 .modalbtns .btn-main{width:auto;padding:10px 18px}
 
+/* Toast no bloqueante */
+#toast,.toast{position:fixed;left:50%;transform:translateX(-50%) translateY(8px);bottom:calc(64px + env(safe-area-inset-bottom));z-index:30;max-width:calc(100vw - 28px);padding:10px 14px;border-radius:10px;font-size:.88rem;font-weight:600;color:#fff;background:#1f2933;box-shadow:0 4px 16px rgba(0,0,0,.22);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;text-align:center}
+#toast.show,.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.ok,.toast.ok{background:var(--ok,#1b7f4c)}
+#toast.warn,.toast.warn{background:#8a5300}
+
 /* Panel de envíos pendientes */
 .pendlist{display:flex;flex-direction:column;gap:10px;max-height:55dvh;overflow:auto;margin:0 0 12px}
 .pendrow{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fafbfc;display:flex;flex-direction:column;gap:6px}

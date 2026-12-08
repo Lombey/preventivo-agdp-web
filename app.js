@@ -87,7 +87,7 @@ const rotuloFoto = k => { if(k === 'info') return FOTO_INFO[1];
 const salvedades = f => itemsDe(f.tipo).map((it, i) => ({it, n: i + 1})).filter(({it}) => !it.sinRes && f.r[it.k] === 'NA')
   .map(({it, n}) => ({k: it.k, n, t: it.t, motivo: it.na ? '' : (f['nv_' + it.k] || '').trim()}));
 // Si cambia lo que quedó sin verificar después de firmar, la firma deja de valer.
-const firmaClave = f => JSON.stringify(salvedades(f).map(x => [x.k, x.motivo]));
+const firmaClave = (f = S.form) => JSON.stringify(salvedades(f).map(x => [x.k, x.motivo]));
 const firmaDesactualizada = f => !!f && v2(f) && !!f.firma && f.firmaNA !== firmaClave(f);
 const AVISO_REFIRMA = 'Cambió lo que quedó sin verificar: que el cliente firme de nuevo.';
 const TXT_TRACTOR = 'El cliente no tuvo el tractor disponible: la alimentación del equipo desde el tractor quedó sin verificar. Que el resto haya funcionado con otra fuente no garantiza que funcione al conectarlo al tractor.';
@@ -97,7 +97,7 @@ const REPUESTOS = ['Cargador','Sensor','Cable de alimentación','Cable de celdas
 
 const S = {
   sesion: leerJSON('sesion'), pant: 'lista', form: null, err: [], loginErr: '', cargando: false,
-  red: navigator.onLine, mios: leerJSON('mios') || [], casos: leerJSON('casos') || [], pendientes: 0, pendKb: 0, colaError: '',
+  red: navigator.onLine, mios: leerJSON('mios') || [], casos: [], pendientes: 0, pendKb: 0, colaError: '',
   subidaProg: null, subidaActual: null, colaIdx: {}, colaClaveIdx: {}, procClave: null, iosBannerOculto: !!leerJSON('iosBannerOculto'),
   sop: {lista: [], sel: null, error: '', cargando: false, vistos: {}, imprimiendo: false},
 };
@@ -300,14 +300,17 @@ function abrirDB(){
   });
   return dbAbriendo;
 }
-async function idb(store, mode, fn){
+async function idb(stores, mode, fn){
   const run = async () => {
     const d = await abrirDB();
     return new Promise((res, rej) => {
       let t, req;
-      try{ t = d.transaction(store, mode); req = fn(t.objectStore(store)); }
+      try{
+        t = d.transaction(stores, mode);
+        req = fn(Array.isArray(stores) ? t : t.objectStore(stores));
+      }
       catch(e){ return rej(e); }
-      t.oncomplete = () => res(req ? req.result : undefined);
+      t.oncomplete = () => res(req && 'result' in req ? req.result : undefined);
       t.onerror = () => rej(t.error);
       t.onabort = () => rej(t.error || new Error('Transacción cancelada'));
     });
@@ -330,6 +333,7 @@ const colaActualizar = item => idb('cola', 'readwrite', s => s.put(item));
 const kvLeer = k => idb('kv', 'readonly', s => s.get(k));
 const kvGuardar = (k, v) => idb('kv', 'readwrite', s => s.put(v, k));
 const kvBorrar = k => idb('kv', 'readwrite', s => s.delete(k));
+const kvCasosTodos = () => idb('kv', 'readonly', s => s.getAll(IDBKeyRange.bound('caso:', 'caso:\uffff')));
 const blobKeyDe = (id, clave) => id + '/' + clave + '/' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
 async function blobGuardar(k, blob){
   try{
@@ -850,14 +854,511 @@ function procesarCola(forzar){
   colaPromesa = p;
   return p;
 }
-function actualizarMio(id, fn){ const m = S.mios.find(x => x.id === id); if(m){ fn(m); guardarJSON('mios', S.mios); } }
-async function refrescarMios(){
-  if(!S.sesion || S.sesion.rol !== 'TECNICO') return;
+function mutarMios(fn){
+  const actual = leerJSON('mios');
+  if(Array.isArray(actual)) S.mios = actual;
+  fn(S.mios);
+  guardarJSON('mios', S.mios);
+}
+function actualizarMio(id, fn){
+  mutarMios(mios => {
+    const m = mios.find(x => x.id === id);
+    if(m) fn(m);
+  });
+}
+
+/* ---------- Fuente única de verdad (kv) y sincronización servidor → celular ---------- */
+const ESTADOS_CERRADOS = new Set(['RECIBIDO', 'COMPLETO', 'OBSERVADO', 'VALIDADO']);
+function calcularResumen(f, estadoForzado){
+  const estado = estadoForzado || (f.resumen && f.resumen.estado) || (Object.keys(f.enviadas || {}).length ? 'INCOMPLETO' : 'SIN GUARDAR');
+  const faltan = bthListo(f) && f.tipo ? faltantes(f).length : 0;
+  const falta = faltan ? resumenFalta(f) : '';
+  return {estado, faltan, falta};
+}
+function casoATarjeta(f){
+  const res = f.resumen || calcularResumen(f);
+  return {
+    id: f.id, tipo: f.tipo || '', bth: f.bth || '', inicio: f.inicio || '',
+    estado: res.estado || 'SIN GUARDAR', faltan: res.faltan || 0, falta: res.falta || '',
+    ...(f.remoto ? {remoto: true} : {}),
+  };
+}
+function upsertCasoMemoria(tarjeta){
+  const idx = S.casos.findIndex(x => x.id === tarjeta.id);
+  if(idx >= 0) S.casos[idx] = tarjeta;
+  else S.casos.push(tarjeta);
+}
+const TAB_ID = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+const ABIERTO_TTL = 25000;
+let abiertoTimer = null;
+function leerAbiertos(){
   try{
-    const r = await api('mis');
-    r.checklists.forEach(c => actualizarMio(c.id, m => { m.estado = c.estado; m.motivo = c.motivo; m.recibidosServidor = c.recibidos; }));
-    S.red = true; if(S.pant === 'lista') render();
-  }catch(e){ if(e.sesionVencida) cerrarSesion(true); }
+    const raw = localStorage.getItem('casosAbiertos');
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === 'object' ? obj : {};
+  }catch(_){ return {}; }
+}
+function marcarCasoAbierto(id){
+  clearInterval(abiertoTimer);
+  abiertoTimer = null;
+  const escribir = () => {
+    try{
+      const ahoraMs = Date.now();
+      const map = leerAbiertos();
+      Object.keys(map).forEach(k => {
+        const v = map[k];
+        if(!v || (ahoraMs - (v.ts || 0)) > ABIERTO_TTL || v.tab === TAB_ID) delete map[k];
+      });
+      if(id) map[id] = {tab: TAB_ID, ts: ahoraMs};
+      if(Object.keys(map).length) localStorage.setItem('casosAbiertos', JSON.stringify(map));
+      else localStorage.removeItem('casosAbiertos');
+    }catch(_){}
+  };
+  escribir();
+  if(id) abiertoTimer = setInterval(escribir, 10000);
+}
+function casoAbiertoEnOtraPestana(id){
+  if(!id) return false;
+  const v = leerAbiertos()[id];
+  return !!(v && v.tab !== TAB_ID && (Date.now() - (v.ts || 0)) <= ABIERTO_TTL);
+}
+window.addEventListener('pagehide', () => marcarCasoAbierto(null));
+
+async function leerHuerfanos(estricto = false){
+  try{
+    const xs = await kvLeer('huerfanos');
+    return Array.isArray(xs) ? xs.filter(x => x && x.id) : [];
+  }catch(e){
+    if(estricto) throw e;
+    return [];
+  }
+}
+async function guardarHuerfanos(xs, estricto = false){
+  const limpia = (xs || []).filter(x => x && x.id);
+  try{
+    if(limpia.length) await kvGuardar('huerfanos', limpia);
+    else await kvBorrar('huerfanos');
+  }catch(e){
+    if(estricto) throw e;
+  }
+}
+async function migrarCasosLegacy(){
+  let raw;
+  try{ raw = localStorage.getItem('casos'); } catch(_){ return; }
+  if(raw === null) return;
+  let viejos = [];
+  try{ viejos = JSON.parse(raw) || []; } catch(_){ viejos = []; }
+  if(!Array.isArray(viejos)) viejos = [];
+  try{
+    const enKv = await kvCasosTodos();
+    const idsKv = new Set(enKv.filter(f => f && f.id).map(f => f.id));
+    const hPrev = await leerHuerfanos(true);
+    const hMap = new Map(hPrev.map(x => [x.id, x]));
+    viejos.forEach(c => {
+      if(c && c.id && !idsKv.has(c.id) && !hMap.has(c.id)){
+        hMap.set(c.id, {id: c.id, bth: c.bth || '', tipo: c.tipo || '', inicio: c.inicio || '', estado: c.estado || 'SIN GUARDAR', faltan: c.faltan || 0, falta: c.falta || ''});
+      }
+    });
+    await guardarHuerfanos([...hMap.values()], true);
+    try{ localStorage.removeItem('casos'); } catch(_){}
+  }catch(_){
+    // Conservar localStorage.casos para reintentar en la próxima apertura
+  }
+}
+async function cargarCasosDeKv(cierrePendSet){
+  const [enKv, huerfanos] = await Promise.all([
+    kvCasosTodos().catch(() => null),
+    leerHuerfanos(),
+  ]);
+  if(enKv === null) return false;
+  const mapa = new Map();
+  enKv.filter(f => f && f.id).forEach(f => {
+    mapa.set(f.id, casoATarjeta(f));
+  });
+  let cierrePend = cierrePendSet;
+  if(!cierrePend){
+    const q = await colaTodos().catch(() => []);
+    cierrePend = new Set(q.filter(x => x && x.tipo === 'checklist' && x.payload && x.payload.parcial === false).map(x => x.id));
+  }
+  huerfanos.forEach(h => {
+    if(!mapa.has(h.id) && !cierrePend.has(h.id)){
+      mapa.set(h.id, Object.assign({}, h, {remoto: true}));
+    }
+  });
+  S.mios.forEach(m => {
+    if(m && m.id && m.estado === 'INCOMPLETO' && !mapa.has(m.id) && !cierrePend.has(m.id)){
+      mapa.set(m.id, {
+        id: m.id, tipo: m.tipo || '', bth: m.bth || '', inicio: m.inicio || '',
+        estado: 'INCOMPLETO', faltan: 0, falta: '', remoto: true,
+      });
+    }
+  });
+  S.casos = [...mapa.values()].sort((a, b) => String(a.inicio || '').localeCompare(String(b.inicio || '')));
+  return true;
+}
+async function firmaPendienteDeCola(id, colaItems){
+  const candidatas = (colaItems || []).filter(q => q && q.id === id && q.tipo === 'archivo' && q.payload && q.payload.clave === 'firma');
+  if(!candidatas.length) return null;
+  const ultima = candidatas[candidatas.length - 1];
+  let datos = (ultima.payload && ultima.payload.datos) || '';
+  if(!datos && ultima.blobKey){
+    const b = await blobLeer(ultima.blobKey).catch(() => null);
+    if(b) datos = await blobAB64(b).catch(() => '');
+  }
+  if(!datos) return null;
+  return {datos, capturado: (ultima.payload && ultima.payload.capturado) || ''};
+}
+async function persistirRecuperadoSeguro(id, f){
+  let resultado = {estado: 'error'};
+  await idb(['cola', 'kv'], 'readwrite', tx => {
+    const stCola = tx.objectStore('cola');
+    const stKv = tx.objectStore('kv');
+    let qAll = null, curKv = undefined, listoQ = false, listoK = false;
+    const decidir = () => {
+      if(!listoQ || !listoK) return;
+      if((qAll || []).some(x => x && x.id === id && x.tipo === 'checklist' && x.payload && x.payload.parcial === false)){
+        resultado = {estado: 'cerrando'};
+        return;
+      }
+      if(curKv){
+        resultado = {estado: 'existente', f: curKv};
+        return;
+      }
+      stKv.put(f, 'caso:' + id);
+      resultado = {estado: 'guardado', f};
+    };
+    const rq = stCola.getAll();
+    rq.onsuccess = () => { qAll = rq.result || []; listoQ = true; decidir(); };
+    const rk = stKv.get('caso:' + id);
+    rk.onsuccess = () => { curKv = rk.result; listoK = true; decidir(); };
+  });
+  return resultado;
+}
+function rearmarCasoDesdeServidor(resp, metaSrv, colaItems, firmaPend){
+  const c = (resp && resp.caso) || {};
+  const tipo = c.tipo || (metaSrv && metaSrv.tipo) || 'PREVENTIVO';
+  const r = {};
+  Object.entries(c.r || {}).forEach(([k, v]) => {
+    if(v !== '' && v !== undefined && v !== null) r[k] = String(v);
+  });
+  const numATxt = v => (v === '' || v === undefined || v === null) ? '' : fmtNum(v);
+  const kgATxt = v => (v === '' || v === undefined || v === null) ? '' : String(v).replace(/\D/g, '');
+  const repRaw = Array.isArray(c.repuestos)
+    ? c.repuestos
+    : String(c.repuestos || '').split(', ').map(x => x.trim()).filter(Boolean);
+  const repSet = new Set(repRaw);
+  const repuestos = REPUESTOS.filter(x => repSet.has(x));
+  let obs = String(c.obs || ''), otrasFallas = '';
+  const marca = 'Otras fallas detectadas: ';
+  const idxOtras = obs.lastIndexOf(marca);
+  if(idxOtras >= 0){
+    const obsAntes = obs.slice(0, idxOtras).replace(/\n$/, '');
+    const hayFalla = Object.values(r).includes('FALLA');
+    if(obsAntes.trim() || !hayFalla){
+      otrasFallas = obs.slice(idxOtras + marca.length).trim();
+      obs = obsAntes;
+    }
+  }
+  const nvItems = itemsDe(tipo).filter(it => !it.na);
+  const nvMap = {};
+  let nvActual = null;
+  String(c.noVerif || '').split('\n').forEach(lin => {
+    const it = nvItems.find(x => lin.startsWith(x.t + ': '));
+    if(it){
+      nvActual = it.k;
+      nvMap[nvActual] = lin.slice(it.t.length + 2);
+    } else if(nvActual !== null){
+      nvMap[nvActual] += '\n' + lin;
+    }
+  });
+  const clavesEsp = Array.isArray(c.clavesEsperadas)
+    ? c.clavesEsperadas
+    : String(c.clavesEsperadas || '').split(',').map(x => x.trim()).filter(Boolean);
+  const v = clavesEsp.includes('info') ? 2 : 1;
+  const id = c.id || (metaSrv && metaSrv.id) || '';
+  const cap = {}, enviadas = {};
+  ((resp && resp.archivos) || []).forEach(a => {
+    if(!a || !a.clave || a.clave === 'firma') return;
+    const bytes = Number(a.bytes) || 0;
+    cap[a.clave] = {
+      tipo: a.tipo || 'foto',
+      item: a.item || '',
+      hora: a.capturado || '',
+      bytes,
+      kb: Math.max(1, Math.ceil(bytes / 1024)),
+      mime: a.tipo === 'foto' ? 'image/jpeg' : '',
+      remoto: true,
+    };
+    if(a.capturado) enviadas[a.clave] = a.capturado;
+  });
+  (colaItems || []).forEach(q => {
+    if(!q || q.id !== id || q.tipo !== 'archivo' || !q.payload || !q.payload.clave) return;
+    const pl = q.payload;
+    if(pl.clave === 'firma') return;
+    const bytes = Number(q.bytes) || ((q.kb || 1) * 1024);
+    cap[pl.clave] = {
+      tipo: pl.tipo || 'foto',
+      item: pl.item || '',
+      hora: pl.capturado || '',
+      bytes,
+      kb: Math.max(1, Math.ceil(bytes / 1024)),
+      mime: pl.mime || (pl.tipo === 'foto' ? 'image/jpeg' : ''),
+      ...(q.blobKey ? {blobKey: q.blobKey} : {remoto: true}),
+    };
+    if(pl.capturado) enviadas[pl.clave] = pl.capturado;
+  });
+  const f = {
+    v,
+    id,
+    bth: String(c.bth || (metaSrv && metaSrv.bth) || ''),
+    tipo,
+    inicio: c.inicio || (metaSrv && metaSrv.inicio) || '',
+    gps: c.gps || '',
+    r,
+    sellado: c.sellado || '',
+    conecMovia: c.conecMovia || '',
+    adulterado: c.adulterado || '',
+    adultDesc: c.adultDesc || '',
+    polaridad: c.polaridad || '',
+    pines: c.pines || '',
+    pulsador: c.pulsador || '',
+    limpia: c.limpia || '',
+    cjsell: c.cjsell || '',
+    tension: numATxt(c.tension),
+    tensionFin: numATxt(c.tensionFin),
+    sensAuto: c.sensAuto || '',
+    sensFirme: c.sensFirme || '',
+    sensLuz: c.sensLuz || '',
+    sensDist: numATxt(c.sensDist),
+    sensDistFin: numATxt(c.sensDistFin),
+    kgFantasma: kgATxt(c.kgFantasma),
+    kgFantasmaFin: kgATxt(c.kgFantasmaFin),
+    hora: c.hora || '',
+    repuestos,
+    obs,
+    otrasFallas,
+    recibe: c.recibe || '',
+    bthInfo: undefined,
+    cap,
+    enviadas,
+  };
+  Object.entries(nvMap).forEach(([k, val]) => { f['nv_' + k] = val; });
+  const faltantesTxt = Array.isArray(c.faltantes) ? c.faltantes.join('\n') : String(c.faltantes || '');
+  const firmaSrvCap = (resp && resp.firma && resp.firma.capturado) || '';
+  const usarFirmaPend = !!(firmaPend && firmaPend.datos && (!firmaSrvCap || !firmaPend.capturado || firmaPend.capturado >= firmaSrvCap));
+  if(usarFirmaPend){
+    f.firma = firmaPend.datos;
+    f.firmaHora = firmaPend.capturado || '';
+    f.firmaNA = firmaClave(f);
+    if(firmaPend.capturado) f.enviadas.firma = firmaPend.capturado;
+  } else if(resp && resp.firma && resp.firma.datos){
+    f.firma = resp.firma.datos;
+    f.firmaHora = resp.firma.capturado || '';
+    f.firmaNA = faltantesTxt.includes(AVISO_REFIRMA) ? null : firmaClave(f);
+    if(resp.firma.capturado) f.enviadas.firma = resp.firma.capturado;
+  }
+  f.resumen = calcularResumen(f, 'INCOMPLETO');
+  return f;
+}
+function actualizarMioDesdeRecuperado(f, resp, metaSrv){
+  const archivos = (resp && resp.archivos) || [];
+  const subidasSet = new Set();
+  const subidasHora = {};
+  archivos.forEach(a => {
+    if(!a || !a.clave) return;
+    subidasSet.add(a.clave);
+    if(a.capturado) subidasHora[a.clave] = a.capturado;
+  });
+  if(resp && resp.firma && resp.firma.capturado){
+    subidasSet.add('firma');
+    subidasHora.firma = resp.firma.capturado;
+  }
+  const c = (resp && resp.caso) || {};
+  const clavesEsp = Array.isArray(c.clavesEsperadas)
+    ? c.clavesEsperadas
+    : String(c.clavesEsperadas || '').split(',').map(x => x.trim()).filter(Boolean);
+  const claves = clavesEsp.length ? clavesEsp : clavesEsperadas(f);
+  mutarMios(mios => {
+    let m = mios.find(x => x.id === f.id);
+    if(!m){
+      m = {id: f.id, bth: f.bth, tipo: f.tipo, inicio: f.inicio, subidas: [], subidasHora: {}, origen: 'servidor'};
+      mios.push(m);
+    }
+    m.bth = f.bth || m.bth;
+    m.tipo = f.tipo || m.tipo;
+    m.inicio = f.inicio || m.inicio;
+    m.estado = 'INCOMPLETO';
+    m.claves = claves;
+    m.esperados = (metaSrv && Number(metaSrv.esperados)) || claves.length;
+    m.subidas = [...new Set((m.subidas || []).concat([...subidasSet]))];
+    m.subidasHora = Object.assign({}, m.subidasHora || {}, subidasHora);
+    if(metaSrv && metaSrv.recibidos !== undefined) m.recibidosServidor = Number(metaSrv.recibidos) || 0;
+    else m.recibidosServidor = Math.max(Number(m.recibidosServidor) || 0, subidasSet.size);
+  });
+}
+
+let syncPromesa = null, ultimoSyncOk = 0;
+const SYNC_DEBOUNCE_MS = 30000;
+function sincronizar(forzar = false){
+  if(!S.sesion || S.sesion.rol !== 'TECNICO') return Promise.resolve();
+  if(!navigator.onLine) return Promise.resolve();
+  if(syncPromesa) return syncPromesa;
+  if(!forzar && ultimoSyncOk && (Date.now() - ultimoSyncOk) < SYNC_DEBOUNCE_MS) return Promise.resolve();
+  syncPromesa = _ejecutarSincronizar().finally(() => { syncPromesa = null; });
+  return syncPromesa;
+}
+const refrescarMios = (forzar = false) => sincronizar(forzar);
+
+async function _ejecutarSincronizar(){
+  let r;
+  try{ r = await api('mis'); }
+  catch(e){ if(e && e.sesionVencida) cerrarSesion(true); return; }
+  S.red = true;
+  ultimoSyncOk = Date.now();
+  const listaSrv = Array.isArray(r.checklists) ? r.checklists : [];
+  const porIdSrv = new Map(listaSrv.filter(c => c && c.id).map(c => [c.id, c]));
+
+  const [enKv, cola, huerfanos] = await Promise.all([
+    kvCasosTodos().catch(() => null),
+    colaTodos().catch(() => null),
+    leerHuerfanos(),
+  ]);
+  if(enKv === null || cola === null) return;
+
+  const mapL = new Map(enKv.filter(f => f && f.id).map(f => [f.id, f]));
+  const idsL = new Set(mapL.keys());
+  const cierrePend = new Set(cola.filter(x => x && x.tipo === 'checklist' && x.payload && x.payload.parcial === false).map(x => x.id));
+
+  // 1. Actualizar o dar de alta en S.mios desde el servidor
+  mutarMios(mios => {
+    listaSrv.forEach(c => {
+      if(!c || !c.id) return;
+      let m = mios.find(x => x.id === c.id);
+      const esCierrePend = cierrePend.has(c.id);
+      if(!m){
+        mios.push({
+          id: c.id,
+          bth: String(c.bth || ''),
+          tipo: c.tipo || '',
+          inicio: c.inicio || c.creado || '',
+          estado: (esCierrePend && c.estado === 'INCOMPLETO') ? 'EN EL CELULAR' : c.estado,
+          motivo: c.motivo || '',
+          bthValido: c.bthValido || '',
+          esperados: Number(c.esperados) || 0,
+          enviados: Number(c.recibidos) || 0,
+          recibidosServidor: Number(c.recibidos) || 0,
+          subidas: [],
+          subidasHora: {},
+          origen: 'servidor',
+        });
+      } else {
+        if(!(esCierrePend && c.estado === 'INCOMPLETO')){
+          m.estado = c.estado;
+        }
+        m.motivo = c.motivo || '';
+        if(c.bthValido !== undefined) m.bthValido = c.bthValido;
+        if(c.esperados !== undefined) m.esperados = Number(c.esperados) || m.esperados || 0;
+        if(c.recibidos !== undefined) m.recibidosServidor = Number(c.recibidos) || 0;
+        if(!m.bth && c.bth) m.bth = String(c.bth);
+        if(!m.tipo && c.tipo) m.tipo = c.tipo;
+        if(!m.inicio && (c.inicio || c.creado)) m.inicio = c.inicio || c.creado;
+      }
+    });
+  });
+
+  // 2. Casos ya cerrados en el servidor: sacar de kv y de huérfanos sin tocar la cola
+  const hMap = new Map(huerfanos.map(h => [h.id, h]));
+  let hCambio = false;
+  for(const c of listaSrv){
+    if(!c || !c.id || !ESTADOS_CERRADOS.has(c.estado)) continue;
+    if(idsL.has(c.id) && (!S.form || S.form.id !== c.id) && !casoAbiertoEnOtraPestana(c.id)){
+      const viejo = mapL.get(c.id);
+      await kvBorrar('caso:' + c.id).catch(() => {});
+      idsL.delete(c.id);
+      if(viejo && viejo.cap){
+        await borrarBlobsSiLibres(Object.values(viejo.cap).map(x => x && x.blobKey), c.id, false).catch(() => {});
+      }
+    }
+    if(hMap.has(c.id)){
+      hMap.delete(c.id);
+      hCambio = true;
+    }
+  }
+  if(hCambio) await guardarHuerfanos([...hMap.values()]);
+
+  await cargarCasosDeKv(cierrePend);
+  if(S.pant === 'lista') render();
+
+  // 3. Cola de recuperación secuencial: INCOMPLETO no locales (y no cierrePend) + huérfanos ausentes de mis
+  const aRecuperar = [];
+  const vistosRec = new Set();
+  for(const c of listaSrv){
+    if(!c || !c.id || c.estado !== 'INCOMPLETO') continue;
+    if(idsL.has(c.id) || cierrePend.has(c.id)) continue;
+    vistosRec.add(c.id);
+    aRecuperar.push({id: c.id, metaSrv: c, huerfano: hMap.get(c.id) || null});
+  }
+  for(const h of hMap.values()){
+    if(!h || !h.id || vistosRec.has(h.id) || porIdSrv.has(h.id) || idsL.has(h.id) || cierrePend.has(h.id)) continue;
+    vistosRec.add(h.id);
+    aRecuperar.push({id: h.id, metaSrv: null, huerfano: h});
+  }
+
+  for(const item of aRecuperar){
+    if(!S.sesion || S.sesion.rol !== 'TECNICO') break;
+    const {id, metaSrv, huerfano} = item;
+    if(S.form && S.form.id === id) continue;
+    const yaEnKv = await kvLeer('caso:' + id).catch(() => 'ERR');
+    if(yaEnKv === 'ERR') continue;
+    if(yaEnKv){
+      if(hMap.has(id)){ hMap.delete(id); await guardarHuerfanos([...hMap.values()]); }
+      continue;
+    }
+    let resp;
+    try{ resp = await api('recuperar', {id}, 30000); }
+    catch(e){ if(e && e.sesionVencida){ cerrarSesion(true); return; } continue; }
+    if(!resp) continue;
+
+    if(resp.existe === false){
+      const qNow = await colaTodos().catch(() => null);
+      if(qNow && !qNow.some(x => x && x.id === id)){
+        if(hMap.has(id)){
+          hMap.delete(id);
+          await guardarHuerfanos([...hMap.values()]);
+        }
+        await cargarCasosDeKv();
+        if(S.pant === 'lista') render();
+        if(huerfano && huerfano.estado === 'INCOMPLETO'){
+          await mostrarAviso(`El borrador de B-T-H-${huerfano.bth || '?'} del ${fechaCorta(huerfano.inicio)} no quedó en este celular ni llegó al servidor.`);
+        }
+      }
+      continue;
+    }
+
+    if(ESTADOS_CERRADOS.has(resp.estado)){
+      mutarMios(mios => {
+        const m = mios.find(x => x.id === id);
+        if(m) m.estado = resp.estado;
+      });
+      if(hMap.has(id)){ hMap.delete(id); await guardarHuerfanos([...hMap.values()]); }
+      await cargarCasosDeKv();
+      if(S.pant === 'lista') render();
+      continue;
+    }
+
+    const qNow = await colaTodos().catch(() => null);
+    if(qNow === null) continue;
+    if(qNow.some(x => x && x.id === id && x.tipo === 'checklist' && x.payload && x.payload.parcial === false)) continue;
+    if(S.form && S.form.id === id) continue;
+    const firmaPend = await firmaPendienteDeCola(id, qNow);
+    const f = rearmarCasoDesdeServidor(resp, metaSrv, qNow, firmaPend);
+    const resPersist = await persistirRecuperadoSeguro(id, f).catch(() => ({estado: 'error'}));
+    if(resPersist.estado !== 'guardado') continue;
+    actualizarMioDesdeRecuperado(f, resp, metaSrv);
+    if(hMap.has(id)){ hMap.delete(id); await guardarHuerfanos([...hMap.values()]); }
+    await cargarCasosDeKv();
+    if(S.pant === 'lista') render();
+  }
 }
 
 /* ---------- Sesión ---------- */
@@ -868,18 +1369,25 @@ async function ingresar(){
     const r = await api('login', {usuario, pin});
     S.sesion = {token:r.token, usuario:r.usuario, nombre:r.nombre, rol:r.rol, vence:r.vence};
     guardarJSON('sesion', S.sesion); S.pant = 'lista'; S.colaError = '';
-    if(S.sesion.rol === 'TECNICO'){ procesarCola(); refrescarMios(); } else cargarSoporte();
+    if(S.sesion.rol === 'TECNICO'){ procesarCola(); sincronizar(true); } else cargarSoporte();
   }catch(e){ S.loginErr = e.servidor ? e.message : 'Sin conexión: el ingreso necesita señal.'; }
   S.cargando = false; render();
 }
 function cerrarSesion(redibujar){
   if(S.form){
     clearTimeout(borradorT);
+    clearTimeout(bthTimer);
+    bthSeq++;
     const f = S.form;
-    kvGuardar('caso:' + f.id, f).catch(() => {});
-    resumenCaso();
+    if(!f.cerrando){
+      f.resumen = calcularResumen(f);
+      kvGuardar('caso:' + f.id, f).catch(() => {});
+      upsertCasoMemoria(casoATarjeta(f));
+    }
   }
+  ultimoSyncOk = 0;
   S.sesion = null; try { localStorage.removeItem('sesion'); } catch(e){}
+  marcarCasoAbierto(null);
   liberarPreviews(); liberarSopVistos(); copiasCache.clear();
   S.pant = 'lista'; S.form = null; S.sop.sel = null;
   if(redibujar !== false) render();
@@ -888,7 +1396,7 @@ function cerrarSesion(redibujar){
 /* ---------- BTH ---------- */
 // El checklist se abre con un número de BTH bien formado. La búsqueda en el padrón es solo un aviso:
 // el servidor vuelve a controlar el BTH contra TABLET al recibir el caso.
-const bthListo = f => !!f && /^\d{3,4}$/.test(f.bth || '');
+const bthListo = (f = S.form) => !!f && /^\d{3,4}$/.test(f.bth || '');
 const BTH_ESPERA_MS = 8000;
 let bthTimer = 0, bthSeq = 0;
 function bthEstadoHTML(f){
@@ -908,13 +1416,13 @@ function pintarBthEstado(){
   el.querySelectorAll('[data-act]').forEach(b => b.onclick = ev => { ev.preventDefault(); accion(b.dataset.act); });
 }
 async function buscarBth(){
-  const f = S.form; if(!bthListo(f)) return;
+  const f = S.form; if(!bthListo(f) || f.cerrando) return;
   const seq = ++bthSeq, b = f.bth;
   f.bthInfo = 'buscando'; pintarBthEstado();
   let info;
   try{ const r = await api('bth', {bth:b}, BTH_ESPERA_MS); info = r.existe ? {tolva:r.tolva, cam:r.cam} : null; S.red = true; }
   catch(e){ if(e.servidor){ info = undefined; await mostrarAviso(e.message); } else info = 'offline'; }
-  if(seq !== bthSeq || S.form !== f || f.bth !== b) return; // el técnico cambió el número o salió del caso
+  if(seq !== bthSeq || S.form !== f || f.cerrando || f.bth !== b) return; // el técnico cambió el número, cerró o salió del caso
   f.bthInfo = info; pintarBthEstado(); guardarBorrador();
 }
 function programarBusqueda(){ clearTimeout(bthTimer); bthSeq++; if(bthListo(S.form)) bthTimer = setTimeout(buscarBth, 900); }
@@ -1147,7 +1655,9 @@ function listaHTML(){
   h += `<div class="group"><span>Cerrados</span><span>${cerrados.length}</span></div>`;
   if(!cerrados.length) h += '<p class="hint" style="padding:12px 14px">Todavía no cerraste ninguno.</p>';
   cerrados.slice().reverse().forEach(m => {
-    const env = m.claves ? m.claves.filter(k => (m.subidasHora && m.subidasHora[k]) || (m.subidas && m.subidas.includes(k))).length : (m.enviados || 0);
+    const envLocal = m.claves ? m.claves.filter(k => (m.subidasHora && m.subidasHora[k]) || (m.subidas && m.subidas.includes(k))).length : (m.enviados || 0);
+    const envSrv = typeof m.recibidosServidor === 'number' && !isNaN(m.recibidosServidor) ? m.recibidosServidor : 0;
+    const env = Math.max(envLocal, envSrv);
     const pct = m.esperados ? Math.round(100 * Math.min(env, m.esperados) / m.esperados) : 0;
     h += `<div class="row"><div class="avatar">${esc(m.bth)}</div><div class="txt"><div class="t1">B-T-H-${esc(m.bth)}</div>
       <div class="t2">${m.tipo ? TIPOS[m.tipo] + ' · ' : ''}${fechaCorta(m.inicio)} · ${Math.min(env, m.esperados)} de ${m.esperados} archivos enviados</div><div class="bar"><i style="width:${pct}%"></i></div>
@@ -1166,15 +1676,86 @@ function pintarMetaGps(){
 }
 function nuevoForm(tipo){
   liberarPreviews();
-  S.form = {v: 2, id: nuevoId(), tipo, r:{}, cap:{}, repuestos:[], inicio: ahora(), gps: '', enviadas:{}};
-  S.casos.push({id:S.form.id, tipo, bth:'', inicio:S.form.inicio, estado:'SIN GUARDAR', faltan:0});
-  guardarJSON('casos', S.casos);
-  S.err = []; S.pant = 'form'; tomarGps(); guardarBorrador();
+  const f = {v: 2, id: nuevoId(), tipo, r:{}, cap:{}, repuestos:[], inicio: ahora(), gps: '', enviadas:{}};
+  f.resumen = calcularResumen(f, 'SIN GUARDAR');
+  S.form = f;
+  marcarCasoAbierto(f.id);
+  upsertCasoMemoria(casoATarjeta(f));
+  S.err = []; S.pant = 'form'; tomarGps();
+  kvGuardar('caso:' + f.id, f).then(() => { S.avisoEspacio = false; }, avisoAlmacenamiento);
 }
 async function abrirCaso(id){
-  const f = await kvLeer('caso:' + id);
-  if(!f){ await mostrarAviso('No se encontró el caso en este celular.'); return; }
-  S.form = f; S.form.enviadas = S.form.enviadas || {}; S.err = []; S.pant = 'form';
+  let f = await kvLeer('caso:' + id).catch(() => null);
+  if(!f){
+    if(!navigator.onLine){
+      await mostrarAviso('Está en el servidor; se descarga cuando haya señal.');
+      return;
+    }
+    const ov = document.createElement('div'); ov.className = 'modalov';
+    ov.innerHTML = '<div class="modalcaja" role="status" aria-modal="true"><div class="modaltxt">Recuperando…</div></div>';
+    document.body.appendChild(ov);
+    let resp = null, errRed = false;
+    try{
+      resp = await api('recuperar', {id}, 30000);
+      S.red = true;
+    } catch(e){
+      if(e && e.sesionVencida){ ov.remove(); cerrarSesion(true); return; }
+      errRed = true;
+    } finally {
+      ov.remove();
+    }
+    if(errRed || !resp){
+      await mostrarAviso('Está en el servidor; se descarga cuando haya señal.');
+      return;
+    }
+    if(!resp.existe){
+      const qNow = await colaTodos().catch(() => []);
+      if(!qNow.some(x => x && x.id === id)){
+        const huerfanos = await leerHuerfanos();
+        const h = huerfanos.find(x => x.id === id);
+        if(h) await guardarHuerfanos(huerfanos.filter(x => x.id !== id));
+        await cargarCasosDeKv();
+        if(S.pant === 'lista') render();
+        if(h && h.estado === 'INCOMPLETO'){
+          await mostrarAviso(`El borrador de B-T-H-${h.bth || '?'} del ${fechaCorta(h.inicio)} no quedó en este celular ni llegó al servidor.`);
+        }
+      }
+      return;
+    }
+    if(ESTADOS_CERRADOS.has(resp.estado)){
+      mutarMios(mios => {
+        const m = mios.find(x => x.id === id);
+        if(m) m.estado = resp.estado;
+      });
+      const huerfanos = await leerHuerfanos();
+      if(huerfanos.some(x => x.id === id)) await guardarHuerfanos(huerfanos.filter(x => x.id !== id));
+      await cargarCasosDeKv();
+      if(S.pant === 'lista') render();
+      return;
+    }
+    const qNow = await colaTodos().catch(() => []);
+    const metaMio = S.mios.find(x => x.id === id);
+    const firmaPend = await firmaPendienteDeCola(id, qNow);
+    const fRec = rearmarCasoDesdeServidor(resp, metaMio, qNow, firmaPend);
+    let resPersist;
+    try{ resPersist = await persistirRecuperadoSeguro(id, fRec); }
+    catch(e){ avisoAlmacenamiento(e); return; }
+    if(resPersist.estado === 'cerrando'){
+      await cargarCasosDeKv();
+      if(S.pant === 'lista') render();
+      return;
+    }
+    if(resPersist.estado === 'existente'){
+      f = resPersist.f;
+    } else {
+      f = resPersist.f;
+      actualizarMioDesdeRecuperado(f, resp, metaMio);
+      const huerfanos = await leerHuerfanos();
+      if(huerfanos.some(x => x.id === id)) await guardarHuerfanos(huerfanos.filter(x => x.id !== id));
+      await cargarCasosDeKv();
+    }
+  }
+  S.form = f; marcarCasoAbierto(f.id); S.form.enviadas = S.form.enviadas || {}; S.err = []; S.pant = 'form';
   const [xs] = await Promise.all([colaTodos().catch(() => []), cargarPreviewsCaso(f)]);
   if(S.form !== f) return;
   indexarCola(xs);
@@ -1184,19 +1765,24 @@ async function abrirCaso(id){
   render(); window.scrollTo(0, 0);
 }
 function resumenCaso(estado){
-  const c = S.casos.find(x => x.id === S.form.id); if(!c) return;
-  c.bth = S.form.bth || ''; c.tipo = S.form.tipo || ''; c.faltan = bthListo(S.form) && S.form.tipo ? faltantes().length : 0; c.falta = c.faltan ? resumenFalta() : ''; if(estado) c.estado = estado;
-  guardarJSON('casos', S.casos);
+  if(!S.form) return;
+  S.form.resumen = calcularResumen(S.form, estado);
+  upsertCasoMemoria(casoATarjeta(S.form));
 }
 function tomarGps(){
-  const f = S.form; if(!f) return;
+  const f = S.form; if(!f || f.cerrando) return;
   if(!navigator.geolocation){ f.gps = 'sin GPS'; pintarMetaGps(); guardarBorrador(); return; }
   f.gps = ''; pintarMetaGps();
   navigator.geolocation.getCurrentPosition(
-    p => { f.gps = p.coords.latitude.toFixed(6) + ', ' + p.coords.longitude.toFixed(6); guardarBorrador(); if(S.form === f) pintarMetaGps(); },
+    p => {
+      if(S.form !== f || f.cerrando) return;
+      f.gps = p.coords.latitude.toFixed(6) + ', ' + p.coords.longitude.toFixed(6);
+      guardarBorrador(); pintarMetaGps();
+    },
     err => {
+      if(S.form !== f || f.cerrando) return;
       f.gps = err && err.code === 1 ? 'sin permiso de ubicación' : err && err.code === 2 ? 'sin señal GPS' : err && err.code === 3 ? 'GPS sin respuesta' : 'sin ubicación';
-      guardarBorrador(); if(S.form === f) pintarMetaGps();
+      guardarBorrador(); pintarMetaGps();
     },
     {enableHighAccuracy:true, timeout:30000, maximumAge:120000});
 }
@@ -1205,7 +1791,19 @@ function avisoAlmacenamiento(e){
   if(S.avisoEspacio) return; S.avisoEspacio = true;
   mostrarAviso('El celular no pudo guardar el trabajo (' + (e && e.name || 'error') + '). Liberá espacio y no cierres la app hasta enviarlo.');
 }
-function guardarBorrador(){ clearTimeout(borradorT); borradorT = setTimeout(() => { if(S.form){ kvGuardar('caso:' + S.form.id, S.form).then(() => { S.avisoEspacio = false; }, avisoAlmacenamiento); resumenCaso(); } }, 300); }
+function guardarBorrador(){
+  clearTimeout(borradorT);
+  const f = S.form;
+  if(!f || f.cerrando) return;
+  borradorT = setTimeout(() => {
+    if(S.form !== f || f.cerrando) return;
+    f.resumen = calcularResumen(f);
+    kvGuardar('caso:' + f.id, f).then(() => {
+      S.avisoEspacio = false;
+      if(!f.cerrando) upsertCasoMemoria(casoATarjeta(f));
+    }, avisoAlmacenamiento);
+  }, 300);
+}
 
 function estadoCapturaInfo(f, clave, c){
   if(!f || !c || !f.enviadas || f.enviadas[clave] !== c.hora) return null;
@@ -1388,7 +1986,7 @@ function itemHTML(f, it, n){
       <div class="hint ${fueraDe(m, v) ? 'warn' : ''}" id="nota-${m.campoFin}">${notaMedidaFin(m, v)}</div></div>`;
   }
   h += pregsHTML(f, it, pregsDe(it, f, true));
-  extrasDe(it.k).forEach(k => {
+  extrasDe(it.k, f).forEach(k => {
     const c = f.cap[k], proc = S.procClave === k, src = fotoSrcDe(c);
     const est = estadoCapturaHTML(f, k, c);
     const inner = `${src ? `<img src="${src}" alt="">` : '<span class="thumb">cámara</span>'}<span><span>Foto adicional</span><br><span class="ps">${proc ? 'Procesando foto…' : fechaCorta(c.hora) + ' · ' + c.kb + ' KB · tocar para repetir'}</span>${est}</span>`;
@@ -1405,8 +2003,9 @@ function itemHTML(f, it, n){
 
 // Cada requisito lleva su sección (sec) y el dato que falta (dato), para resumir por punto y no por cantidad de datos.
 const SECCIONES = {tipo:'el tipo de trabajo', equipo:'el equipo', rep:'los repuestos', obs:'las observaciones', conf:'la conformidad del cliente'};
-function requisitos(){
-  const f = S.form, req = [];
+function requisitos(f = S.form){
+  if(!f) return [];
+  const req = [];
   const add = (ok, sec, dato, txt) => req.push({ok: !!ok, sec, dato, txt});
   add(f.tipo, 'tipo', 'el tipo de trabajo', 'Falta elegir el tipo de trabajo.');
   add(bthListo(f), 'equipo', 'el número de BTH', 'Equipo: falta el número de BTH.');
@@ -1460,7 +2059,7 @@ function requisitos(){
   add(f.firma && (!v2(f) || f.firmaNA === firmaClave(f)), 'conf', 'la firma del cliente', f.firma ? 'Conformidad: ' + AVISO_REFIRMA : 'Conformidad: falta la firma.');
   return req;
 }
-const faltantes = () => requisitos().filter(r => !r.ok).map(r => r.txt);
+const faltantes = (f = S.form) => requisitos(f).filter(r => !r.ok).map(r => r.txt);
 const unirY = xs => xs.length < 2 ? (xs[0] || '') : xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1];
 function rangos(ns){
   const out = []; let i = 0;
@@ -1470,8 +2069,8 @@ function rangos(ns){
   return out;
 }
 // Resumen corto de lo que falta: con uno o dos datos los nombra; con más, nombra los puntos y secciones.
-function resumenFalta(){
-  const m = requisitos().filter(r => !r.ok); if(!m.length) return '';
+function resumenFalta(f = S.form){
+  const m = requisitos(f).filter(r => !r.ok); if(!m.length) return '';
   const lugar = s => typeof s === 'number' ? 'en el punto ' + s : s === 'conf' ? 'en la conformidad' : '';
   // Si falta el resultado, falta el punto entero: se nombra el punto y no sus datos sueltos.
   if(m.length <= 2 && !m.some(r => r.dato === 'el resultado')) return 'Falta ' + unirY(m.map(r => (r.dato + ' ' + lugar(r.sec)).trim())) + '.';
@@ -1599,8 +2198,11 @@ async function guardarCapturaBlob(f, clave, item, tipo, mime, blob){
   if(viejoKey && viejoKey !== bk){
     liberarPreviewKey(viejoKey);
     copiasCache.delete(viejoKey);
-    clearTimeout(borradorT);
-    kvGuardar('caso:' + f.id, f).then(() => { S.avisoEspacio = false; borrarBlobSiLibre(viejoKey, f.id); }, () => {});
+    if(!f.cerrando){
+      clearTimeout(borradorT);
+      f.resumen = calcularResumen(f);
+      kvGuardar('caso:' + f.id, f).then(() => { S.avisoEspacio = false; borrarBlobSiLibre(viejoKey, f.id); }, () => {});
+    }
   }
   return true;
 }
@@ -1825,15 +2427,17 @@ function videoHTML(f, it, clave, txt){
 
 /* ---------- Fotos adicionales ---------- */
 // Clave de una foto adicional: <ítem>x<n>, por ejemplo conecx2.
-function extrasDe(item){ const re = new RegExp('^' + item + 'x[0-9]+$'); return Object.keys(S.form.cap).filter(k => re.test(k)).sort((a, b) => Number(a.split('x').pop()) - Number(b.split('x').pop())); }
-function nuevaExtra(item){ const ns = extrasDe(item).map(k => Number(k.split('x').pop())); return item + 'x' + ((ns.length ? Math.max(...ns) : 1) + 1); }
+function extrasDe(item, f = S.form){ if(!f || !f.cap) return []; const re = new RegExp('^' + item + 'x[0-9]+$'); return Object.keys(f.cap).filter(k => re.test(k)).sort((a, b) => Number(a.split('x').pop()) - Number(b.split('x').pop())); }
+function nuevaExtra(item, f = S.form){ const ns = extrasDe(item, f).map(k => Number(k.split('x').pop())); return item + 'x' + ((ns.length ? Math.max(...ns) : 1) + 1); }
 function quitarExtra(k){
   const f = S.form, c = f && f.cap[k];
+  if(!f || f.cerrando) return;
   const cap = Object.assign({}, f.cap); Reflect.deleteProperty(cap, k);
   f.cap = cap;
   if(c && c.blobKey){
     liberarPreviewKey(c.blobKey);
     clearTimeout(borradorT);
+    f.resumen = calcularResumen(f);
     kvGuardar('caso:' + f.id, f).then(() => { S.avisoEspacio = false; borrarBlobSiLibre(c.blobKey, f.id); }, () => {});
   }
   render(); guardarBorrador();
@@ -1842,16 +2446,17 @@ function quitarExtra(k){
 /* ---------- Guardar ---------- */
 // Observaciones que se envían: las del técnico y, si las cargó, las otras fallas detectadas.
 const obsEnvio = f => [(f.obs || '').trim(), (f.otrasFallas || '').trim() && 'Otras fallas detectadas: ' + f.otrasFallas.trim()].filter(Boolean).join('\n');
-function clavesEsperadas(){
-  const f = S.form, ks = [];
-  if(v2(f) || f.cap.info) ks.push('info');
+function clavesEsperadas(f = S.form){
+  if(!f) return [];
+  const ks = [];
+  if(v2(f) || (f.cap && f.cap.info)) ks.push('info');
   itemsDe(f.tipo).forEach(it => {
     const r = f.r[it.k];
     if(r === 'NA') return fotosDe(it, f).forEach(([k]) => ks.push(k));
     if(it.opcional && r !== 'OK' && r !== 'FALLA') return;
-    fotosDe(it, f).forEach(([k]) => ks.push(k)); extrasDe(it.k).forEach(k => ks.push(k));
+    fotosDe(it, f).forEach(([k]) => ks.push(k)); extrasDe(it.k, f).forEach(k => ks.push(k));
     if(it.antes && f[it.antes.campo] === 'SI') ks.push(it.antes.video); if(it.video) ks.push(it.video);
-    if(it.videoFin && r === 'FALLA' && (v2(f) || f.cap[it.videoFin.video])) ks.push(it.videoFin.video);
+    if(it.videoFin && r === 'FALLA' && (v2(f) || (f.cap && f.cap[it.videoFin.video]))) ks.push(it.videoFin.video);
   });
   ks.push('firma');
   return ks;
@@ -1874,12 +2479,18 @@ async function guardar(){
   await contarCola();
 }
 async function guardarCaso(){
-  const f = S.form, falta = faltantes(), parcial = falta.length > 0;
-  if(parcial && !(await pedirConfirm(resumenFalta() + '\n\n- ' + falta.join('\n- ') + '\n\n¿Guardar incompleto? Queda en Inconclusos para terminarlo después.', 'Guardar incompleto', 'Cancelar'))) return;
+  const f = S.form;
+  if(!f || f.cerrando) return;
+  const falta = faltantes(f), parcial = falta.length > 0;
+  if(parcial && !(await pedirConfirm(resumenFalta(f) + '\n\n- ' + falta.join('\n- ') + '\n\n¿Guardar incompleto? Queda en Inconclusos para terminarlo después.', 'Guardar incompleto', 'Cancelar'))) return;
+  f.cerrando = true;
+  clearTimeout(borradorT);
+  clearTimeout(bthTimer);
+  bthSeq++;
   // Solo se manda lo nuevo o lo que se volvió a capturar desde el último guardado.
   const archivos = Object.entries(f.cap).map(([clave, c]) => ({clave, c}));
   if(f.firma) archivos.push({clave:'firma', c:{tipo:'firma', mime:'image/png', b64:f.firma, kb:kbDe(f.firma), hora:f.firmaHora || f.inicio, item:'conformidad'}});
-  const claves = clavesEsperadas();
+  const claves = clavesEsperadas(f);
   const clavesSet = new Set(claves);
   const vigenteHora = {};
   claves.forEach(cl => {
@@ -1888,14 +2499,17 @@ async function guardarCaso(){
   });
   // Solo sube lo esperado (un ítem pasado a No aplica no manda sus fotos) y lo nuevo o vuelto a capturar.
   const nuevos = archivos.filter(a => clavesSet.has(a.clave) && f.enviadas[a.clave] !== a.c.hora);
-  // Verificar Blobs en store `blobs` y guardar los que solo tengan b64 (firma/legacy) ANTES de abrir la transacción de `cola`.
+  // Verificar Blobs en store `blobs` y guardar los que solo tengan b64 (firma/legacy) ANTES de abrir la transacción `['cola', 'kv']`.
   // El ítem de `cola` guarda solo `blobKey` (liviano, ~500 bytes) y nunca duplica el Blob entero.
   const arItems = [], blobsCreados = [], borrados = [];
   const checklist = {id:f.id, tipo:f.tipo, bth:f.bth, inicio:f.inicio, gps:f.gps, r:Object.fromEntries(itemsDe(f.tipo).map(it => [it.k, f.r[it.k] || ''])),
     sellado:f.sellado || '', conecMovia:f.conecMovia || '', adulterado:f.adulterado || '', adultDesc:f.adulterado === 'SI' ? (f.adultDesc || '') : '', polaridad:f.polaridad || '', pines:f.pines || '', pulsador:f.pulsador || '', noVerif:itemsDe(f.tipo).filter(it => !it.na && f.r[it.k] === 'NA').map(it => it.t + ': ' + (f['nv_' + it.k] || '').trim()).join('\n'), limpia:f.limpia || '', cjsell:f.cjsell || '', tension:medidaNum(f.tension) ?? '', sensAuto:f.sensAuto || '', sensFirme:f.sensFirme || '', sensLuz:f.sensLuz || '', sensDist:medidaNum(f.sensDist) ?? '', kgFantasma:f.kgFantasma ?? '',
     tensionFin:f.r.alim === 'FALLA' ? medidaNum(f.tensionFin) ?? '' : '', sensDistFin:f.r.sens === 'FALLA' ? medidaNum(f.sensDistFin) ?? '' : '', kgFantasmaFin:f.r.fant === 'FALLA' ? f.kgFantasmaFin ?? '' : '', hora:horaPrueba(f), repuestos:f.repuestos, obs:obsEnvio(f), recibe:f.recibe || '',
     claves, parcial, faltantes: falta};
-  const yaConocido = Object.keys(f.enviadas).length > 0 || S.mios.some(x => x.id === f.id);
+  const mPrev = S.mios.find(x => x.id === f.id);
+  const yaConocido = Object.keys(f.enviadas).length > 0 || !!mPrev;
+  const informe = parcial ? null : formAInforme(f);
+  let fParaKv = null;
   try{
     for(const a of nuevos){
       let blob = null, bk = a.c.blobKey || '';
@@ -1913,8 +2527,10 @@ async function guardarCaso(){
         payload:{id:f.id, clave:a.clave, item:a.c.item, tipo:a.c.tipo, mime:a.c.mime, capturado:a.c.hora}
       });
     }
-    // Fix #1: limpiar archivos obsoletos, conservar checklist parcial antes de archivos y ubicar cierre definitivo después de los archivos.
-    await idb('cola', 'readwrite', st => {
+    // Transacción atómica ['cola', 'kv']: encola archivos + checklist y actualiza/borra caso:<id> (o guarda informe:<id>) juntos.
+    await idb(['cola', 'kv'], 'readwrite', tx => {
+      const st = tx.objectStore('cola');
+      const kv = tx.objectStore('kv');
       const g = st.getAll();
       g.onsuccess = () => {
         const todos = g.result || [];
@@ -1954,38 +2570,51 @@ async function guardarCaso(){
           const items = !parcial && yaConocido ? arItems.concat([chItem]) : [chItem].concat(arItems);
           items.forEach(x => st.add(x));
         }
+        if(parcial){
+          const enviadas = Object.assign({}, f.enviadas);
+          borrados.forEach(x => {
+            const cl = x.payload && x.payload.clave, cap = x.payload && x.payload.capturado;
+            if(cl && cap && enviadas[cl] === cap && !(mPrev && mPrev.subidasHora && mPrev.subidasHora[cl] === cap)){
+              delete enviadas[cl];
+            }
+          });
+          nuevos.forEach(a => { enviadas[a.clave] = a.c.hora; });
+          fParaKv = Object.assign({}, f, {enviadas});
+          delete fParaKv.cerrando;
+          fParaKv.resumen = calcularResumen(fParaKv, 'INCOMPLETO');
+          kv.put(fParaKv, 'caso:' + f.id);
+        } else {
+          kv.put(informe, 'informe:' + f.id);
+          kv.delete('caso:' + f.id);
+        }
       };
     });
   }catch(e){
+    f.cerrando = false;
     if(blobsCreados.length) await idb('blobs', 'readwrite', st => { blobsCreados.forEach(k => st.delete(k)); }).catch(() => {});
     throw e;
   }
   const deletedBlobKeys = borrados.map(x => x.blobKey).filter(Boolean);
   deletedBlobKeys.forEach(bk => copiasCache.delete(bk));
-  let m = S.mios.find(x => x.id === f.id);
-  if(!m){ m = {id:f.id, bth:f.bth, inicio:f.inicio, subidas:[], subidasHora:{}}; S.mios.push(m); }
-  // Limpiar f.enviadas para claves cuyos ítems obsoletos se borraron sin haber subido (ej. toggle NA -> OK).
-  borrados.forEach(x => {
-    const cl = x.payload && x.payload.clave, cap = x.payload && x.payload.capturado;
-    if(cl && cap && f.enviadas[cl] === cap && !(m.subidasHora && m.subidasHora[cl] === cap)){
-      delete f.enviadas[cl];
-    }
+  mutarMios(mios => {
+    let m = mios.find(x => x.id === f.id);
+    if(!m){ m = {id:f.id, bth:f.bth, inicio:f.inicio, subidas:[], subidasHora:{}}; mios.push(m); }
+    m.bth = f.bth; m.tipo = f.tipo; m.esperados = claves.length; m.claves = claves;
+    m.estado = parcial ? 'INCOMPLETO' : 'EN EL CELULAR';
+    if(!parcial) m.tieneInforme = true;
   });
-  m.bth = f.bth; m.tipo = f.tipo; m.esperados = claves.length; m.claves = claves; m.estado = parcial ? 'INCOMPLETO' : 'EN EL CELULAR';
-  if(!parcial) m.tieneInforme = true;
-  guardarJSON('mios', S.mios);
-  nuevos.forEach(a => { f.enviadas[a.clave] = a.c.hora; });
   if(parcial){
-    await kvGuardar('caso:' + f.id, f);
-    if(deletedBlobKeys.length) await borrarBlobsSiLibres(deletedBlobKeys, f.id, false);
-    resumenCaso('INCOMPLETO');
+    f.enviadas = fParaKv.enviadas;
+    upsertCasoMemoria(casoATarjeta(fParaKv));
+    if(deletedBlobKeys.length) await borrarBlobsSiLibres(deletedBlobKeys, f.id, false).catch(() => {});
   } else {
-    await kvGuardar('informe:' + f.id, formAInforme(f)).catch(() => {});
-    await kvBorrar('caso:' + f.id);
-    await borrarBlobsSiLibres(Object.values(f.cap).map(c => c && c.blobKey).concat(deletedBlobKeys), f.id, true);
-    S.casos = S.casos.filter(c => c.id !== f.id); guardarJSON('casos', S.casos);
+    S.casos = S.casos.filter(c => c.id !== f.id);
+    await borrarBlobsSiLibres(Object.values(f.cap).map(c => c && c.blobKey).concat(deletedBlobKeys), f.id, true).catch(() => {});
   }
+  const huerfanos = await leerHuerfanos();
+  if(huerfanos.some(x => x.id === f.id)) await guardarHuerfanos(huerfanos.filter(x => x.id !== f.id));
   liberarPreviews();
+  marcarCasoAbierto(null);
   S.form = null; S.err = []; S.pant = 'lista'; render(); window.scrollTo(0, 0);
 }
 
@@ -2637,7 +3266,9 @@ function bind(){
     const viejo = await kvLeer('caso:' + id).catch(() => null);
     await kvBorrar('caso:' + id);
     if(viejo && viejo.cap) await borrarBlobsSiLibres(Object.values(viejo.cap).map(c => c && c.blobKey), id, false);
-    S.casos = S.casos.filter(c => c.id !== id); guardarJSON('casos', S.casos); render();
+    const huerfanos = await leerHuerfanos();
+    if(huerfanos.some(x => x.id === id)) await guardarHuerfanos(huerfanos.filter(x => x.id !== id));
+    S.casos = S.casos.filter(c => c.id !== id); render();
   });
   $$('button[data-extra]').forEach(b => b.onclick = () => elegirFoto(nuevaExtra(b.dataset.extra), b.dataset.extra));
   $$('[data-quitar]').forEach(b => b.onclick = () => quitarExtra(b.dataset.quitar));
@@ -2696,7 +3327,17 @@ async function accion(a, el){
   if(a === 'login') return ingresar();
   if(a === 'salir'){ if(S.pendientes && !(await pedirConfirm('Hay envíos pendientes. Se envían cuando vuelvas a ingresar. ¿Cerrar sesión?', 'Cerrar sesión', 'Cancelar'))) return; return cerrarSesion(); }
   if(a === 'nuevoPrev' || a === 'nuevoInst'){ nuevoForm(a === 'nuevoPrev' ? 'PREVENTIVO' : 'INSTALACION'); render(); window.scrollTo(0, 0); return; }
-  if(a === 'volver'){ clearTimeout(borradorT); clearTimeout(bthTimer); bthSeq++; await kvGuardar('caso:' + S.form.id, S.form).catch(avisoAlmacenamiento); resumenCaso(); liberarPreviews(); S.pant = 'lista'; S.form = null; return render(); }
+  if(a === 'volver'){
+    clearTimeout(borradorT); clearTimeout(bthTimer); bthSeq++;
+    const f = S.form;
+    if(f && !f.cerrando){
+      f.resumen = calcularResumen(f);
+      await kvGuardar('caso:' + f.id, f).catch(avisoAlmacenamiento);
+    }
+    liberarPreviews(); marcarCasoAbierto(null); S.pant = 'lista'; S.form = null;
+    await cargarCasosDeKv();
+    return render();
+  }
   if(a === 'buscarbth'){ clearTimeout(bthTimer); return buscarBth(); }
   if(a === 'reintentargps'){ tomarGps(); return; }
   if(a === 'cerrariosbanner'){ S.iosBannerOculto = true; guardarJSON('iosBannerOculto', true); return render(); }
@@ -2718,16 +3359,34 @@ function pintarRed(){
   const n = $('.appbar .net'); if(n) n.outerHTML = S.red ? '<span class="net">con datos</span>' : '<span class="net off">sin señal</span>';
   if(S.sesion && S.sesion.rol === 'TECNICO') contarCola();
 }
-window.addEventListener('online', () => { S.red = true; procesarCola(true); refrescarMios(); pintarRed(); });
+window.addEventListener('online', () => { S.red = true; procesarCola(true); sincronizar(); pintarRed(); });
 window.addEventListener('offline', () => { S.red = false; pintarRed(); });
+window.addEventListener('storage', async ev => {
+  if(ev.key === 'mios'){
+    const m = leerJSON('mios');
+    if(Array.isArray(m)) S.mios = m;
+    await cargarCasosDeKv();
+    if(S.pant === 'lista') render();
+  } else if(ev.key === 'sesion'){
+    S.sesion = leerJSON('sesion');
+    render();
+  }
+});
 document.addEventListener('visibilitychange', () => {
   if(document.visibilityState === 'visible'){
     S.red = navigator.onLine;
     if(procesando && subiendoChunked) pedirWakeLock();
-    procesarCola(); refrescarMios(); pintarRed();
+    const m = leerJSON('mios'); if(Array.isArray(m)) S.mios = m;
+    if(S.pant === 'lista') cargarCasosDeKv().then(() => { if(S.pant === 'lista') render(); });
+    procesarCola(); sincronizar(); pintarRed();
   }
 });
-window.addEventListener('pageshow', () => { S.red = navigator.onLine; procesarCola(); refrescarMios(); pintarRed(); });
+window.addEventListener('pageshow', () => {
+  S.red = navigator.onLine;
+  const m = leerJSON('mios'); if(Array.isArray(m)) S.mios = m;
+  if(S.pant === 'lista') cargarCasosDeKv().then(() => { if(S.pant === 'lista') render(); });
+  procesarCola(); sincronizar(); pintarRed();
+});
 window.addEventListener('resize', () => { clearTimeout(sigResizeT); sigResizeT = setTimeout(reajustarFirma, 150); });
 window.addEventListener('orientationchange', () => { clearTimeout(sigResizeT); sigResizeT = setTimeout(reajustarFirma, 250); });
 // Pide que el sistema no borre lo guardado en el celular (iOS puede vaciarlo si no se usa).
@@ -2736,9 +3395,16 @@ setInterval(() => { if(navigator.onLine) procesarCola(); }, 30000);
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 (async () => {
   const b = await kvLeer('borrador').catch(() => null);
-  if(b && b.id){ b.enviadas = b.enviadas || {}; await kvGuardar('caso:' + b.id, b); await kvBorrar('borrador');
-    if(!S.casos.some(c => c.id === b.id)){ S.casos.push({id:b.id, bth:b.bth || '', inicio:b.inicio, estado:'SIN GUARDAR', faltan:0}); guardarJSON('casos', S.casos); } }
+  if(b && b.id){
+    b.enviadas = b.enviadas || {};
+    b.resumen = b.resumen || calcularResumen(b, 'SIN GUARDAR');
+    await kvGuardar('caso:' + b.id, b).catch(() => {});
+    await kvBorrar('borrador').catch(() => {});
+  }
+  await migrarCasosLegacy();
+  const okKv = await cargarCasosDeKv();
+  if(!okKv) S.colaError = S.colaError || 'No se pudo abrir el almacenamiento del celular.';
   render(); await contarCola();
-  if(S.sesion && S.sesion.rol === 'TECNICO'){ procesarCola(); refrescarMios(); }
+  if(S.sesion && S.sesion.rol === 'TECNICO'){ procesarCola(); sincronizar(); }
   if(S.sesion && S.sesion.rol === 'SOPORTE') cargarSoporte();
 })();

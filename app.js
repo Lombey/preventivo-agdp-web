@@ -1871,7 +1871,7 @@ function capVideoControlHTML(f, it, clave, txt){
   if(directo){
     const lbl = `<label class="cap ${c ? 'done' : ''} ${proc ? 'proc' : ''}" data-video="${clave}" data-item="${it.k}">${inner}<input type="file" class="file-in" accept="video/*,video/mp4,video/quicktime" data-direct-video="${clave}" data-item="${it.k}"></label>`;
     const ctrl = c && c.blobKey
-      ? `<div class="caprow">${lbl}<button type="button" class="textbtn" data-act="guardar-copia" data-clave="${esc(clave)}">${textoBotonCopia(c.blobKey)}</button></div>`
+      ? `<div class="caprow">${lbl}<button type="button" class="textbtn" data-act="ver-video" data-clave="${esc(clave)}">▶ Ver video</button><button type="button" class="textbtn" data-act="guardar-copia" data-clave="${esc(clave)}">${textoBotonCopia(c.blobKey)}</button></div>`
       : lbl;
     return ctrl + hintGrande;
   }
@@ -2331,6 +2331,22 @@ function elegirFoto(clave, item){
     alArchivo: (file, desdeCamara) => procesarFotoArchivo(clave, item, file, desdeCamara),
   });
 }
+async function verVideoLocal(blobKey, titulo){
+  const blob = await blobLeer(blobKey).catch(() => null);
+  if(!blob){ await mostrarAviso('No se encontró el video en este celular.'); return; }
+  const url = URL.createObjectURL(blob);
+  const ov = document.createElement('div'); ov.className = 'modalov';
+  ov.innerHTML = `<div class="modalcaja" role="dialog" aria-modal="true"><div class="ejt" style="font-weight:700;margin:0 0 10px">${esc(titulo || 'Video')}</div><video controls playsinline style="width:100%;max-height:65vh;border-radius:8px;background:#000;display:block"></video><div class="modalbtns" style="margin-top:12px"><button type="button" class="btn sec2" data-modal="cerrar">Cerrar</button></div></div>`;
+  const vid = ov.querySelector('video');
+  vid.src = url;
+  const cerrar = () => {
+    try{ vid.pause(); vid.removeAttribute('src'); vid.load(); }catch(_){}
+    URL.revokeObjectURL(url);
+    ov.remove();
+  };
+  ov.onclick = ev => { if(ev.target === ov || ev.target.closest('[data-modal="cerrar"]')) cerrar(); };
+  document.body.appendChild(ov);
+}
 function elegirVideo(clave, item){
   const grabar = puedeGrabarEnApp();
   const f = S.form, c = f && f.cap && f.cap[clave];
@@ -2342,10 +2358,16 @@ function elegirVideo(clave, item){
       ? '<button class="btn-main" data-op="capturar">Grabar video (liviano)</button>'
       : '<label class="btn-main" data-op="capturar">Grabar con la cámara del celular<input type="file" class="file-in" accept="video/*" capture="environment"></label>',
     adjuntarHtml: '<label class="btn-main sec" data-op="adjuntar">Adjuntar un video del celular<input type="file" class="file-in" accept="video/*,video/mp4,video/quicktime"></label>',
-    extraHtml: tieneCopia ? '<button type="button" class="btn-main sec" data-op="copia">Guardar copia en el celular</button>' : '',
+    extraHtml: tieneCopia ? '<button type="button" class="btn-main sec" data-op="ver">▶ Ver video</button><button type="button" class="btn-main sec" data-op="copia">Guardar copia en el celular</button>' : '',
     alGrabar: grabar ? () => grabarVideo(clave, item) : null,
     alArchivo: file => procesarVideoArchivo(clave, item, file),
     onMount: tieneCopia ? ov => {
+      const btnVer = ov.querySelector('[data-op="ver"]');
+      if(btnVer) btnVer.onclick = ev => {
+        ev.stopPropagation();
+        ov.remove();
+        verVideoLocal(c.blobKey, rotuloFoto(clave));
+      };
       const btn = ov.querySelector('[data-op="copia"]');
       if(btn) btn.onclick = ev => {
         ev.stopPropagation();
@@ -3521,6 +3543,12 @@ function bind(){
   });
 }
 async function accion(a, el){
+  if(a === 'ver-video'){
+    const f = S.form, clave = el && el.dataset && el.dataset.clave;
+    const c = f && clave && f.cap && f.cap[clave];
+    if(c && c.blobKey) verVideoLocal(c.blobKey, rotuloFoto(clave));
+    return;
+  }
   if(a === 'guardar-copia'){
     const f = S.form, clave = el && el.dataset && el.dataset.clave;
     const c = f && clave && f.cap && f.cap[clave];
